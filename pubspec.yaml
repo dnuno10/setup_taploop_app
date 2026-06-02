@@ -19,4 +19,4 @@ dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/img
+    - assets/img/taploop_logo.jpg
