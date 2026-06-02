@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/setup_models.dart';
 import '../services/setup_repository.dart';
 import '../services/token_parser.dart';
@@ -8,6 +12,20 @@ import '../widgets/app_shell.dart';
 import '../widgets/file_upload_box.dart';
 import '../widgets/step_indicator.dart';
 import '../widgets/tap_card.dart';
+
+const _supportEmail = 'hola@taploop.com.mx';
+
+Uri _supportEmailUri() {
+  return Uri(
+    scheme: 'mailto',
+    path: _supportEmail,
+    queryParameters: const {'subject': 'Ayuda con configuracion de TapLoop'},
+  );
+}
+
+Future<bool> _launchSupportEmail() {
+  return launchUrl(_supportEmailUri());
+}
 
 class SetupPage extends StatefulWidget {
   const SetupPage({super.key});
@@ -34,8 +52,11 @@ class _SetupPageState extends State<SetupPage> {
   String brandPrimaryColor = '#FF5A3D';
   bool useSameProfileForAllCards = false;
   int selectedCardIndex = 0;
+  OverlayEntry? _snackOverlay;
+  Timer? _snackTimer;
 
-  List<String> get steps => const ['Marca', 'Uso', 'Datos', 'Revisión', 'Listo'];
+  List<String> get steps =>
+      const ['Marca', 'Uso', 'Datos', 'Revisión', 'Listo'];
 
   @override
   void initState() {
@@ -43,6 +64,13 @@ class _SetupPageState extends State<SetupPage> {
     repo = SetupRepository(Supabase.instance.client);
     token = parseSetupToken();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _snackTimer?.cancel();
+    _snackOverlay?.remove();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -62,7 +90,8 @@ class _SetupPageState extends State<SetupPage> {
         logoUrl = loaded.companyLogoUrl;
         brandPrimaryColor = loaded.brandPrimaryColor ?? '#FF5A3D';
         for (final card in loaded.cards) {
-          drafts[card.profile.id] = ProfileDraft.fromProfile(card.profile, sourceCardId: card.id);
+          drafts[card.profile.id] =
+              ProfileDraft.fromProfile(card.profile, sourceCardId: card.id);
           formKeys[card.profile.id] = GlobalKey<FormState>();
         }
         if (loaded.isSubmitted) step = 4;
@@ -86,7 +115,8 @@ class _SetupPageState extends State<SetupPage> {
       brandPrimaryColor = loaded.brandPrimaryColor ?? brandPrimaryColor;
       for (final card in loaded.cards) {
         if (!preserveDrafts || !drafts.containsKey(card.profile.id)) {
-          drafts[card.profile.id] = ProfileDraft.fromProfile(card.profile, sourceCardId: card.id);
+          drafts[card.profile.id] =
+              ProfileDraft.fromProfile(card.profile, sourceCardId: card.id);
         }
         formKeys[card.profile.id] ??= GlobalKey<FormState>();
       }
@@ -101,7 +131,9 @@ class _SetupPageState extends State<SetupPage> {
         setupToken: token!,
         companyName: companyName.trim().isEmpty ? null : companyName.trim(),
         logoUrl: logoUrl,
-        brandPrimaryColor: brandPrimaryColor.trim().isEmpty ? '#FF5A3D' : brandPrimaryColor.trim(),
+        brandPrimaryColor: brandPrimaryColor.trim().isEmpty
+            ? '#FF5A3D'
+            : brandPrimaryColor.trim(),
       );
       await _refresh(preserveDrafts: true);
       if (moveNext) _goToStep(1);
@@ -117,7 +149,8 @@ class _SetupPageState extends State<SetupPage> {
     if (token == null) return;
     setState(() => saving = true);
     try {
-      final url = await repo.uploadLogo(setupToken: token!, bytes: asset.bytes, fileName: asset.name);
+      final url = await repo.uploadLogo(
+          setupToken: token!, bytes: asset.bytes, fileName: asset.name);
       setState(() => logoUrl = url);
       await repo.saveCompany(
         setupToken: token!,
@@ -164,7 +197,8 @@ class _SetupPageState extends State<SetupPage> {
     final draft = drafts[card.profile.id];
     if (draft == null) return;
 
-    final key = useSameProfileForAllCards ? sharedFormKey : formKeys[card.profile.id];
+    final key =
+        useSameProfileForAllCards ? sharedFormKey : formKeys[card.profile.id];
     if (key?.currentState?.validate() == false) return;
     key?.currentState?.save();
 
@@ -176,7 +210,8 @@ class _SetupPageState extends State<SetupPage> {
         await repo.saveProfile(
           setupToken: token!,
           profileId: draft.profileId,
-          payload: draft.toPayload(logoUrl: logoUrl, primaryColor: brandPrimaryColor),
+          payload: draft.toPayload(
+              logoUrl: logoUrl, primaryColor: brandPrimaryColor),
         );
       }
       await _refresh(preserveDrafts: true);
@@ -204,11 +239,14 @@ class _SetupPageState extends State<SetupPage> {
     for (final card in order!.cards) {
       final target = drafts[card.profile.id];
       if (target == null) continue;
-      if (target.profileId != sourceDraft.profileId) target.copyValuesFrom(sourceDraft);
+      if (target.profileId != sourceDraft.profileId) {
+        target.copyValuesFrom(sourceDraft);
+      }
       await repo.saveProfile(
         setupToken: token!,
         profileId: target.profileId,
-        payload: target.toPayload(logoUrl: logoUrl, primaryColor: brandPrimaryColor),
+        payload:
+            target.toPayload(logoUrl: logoUrl, primaryColor: brandPrimaryColor),
       );
     }
   }
@@ -220,7 +258,9 @@ class _SetupPageState extends State<SetupPage> {
       _snack('Falta el nombre en ${missing.length} perfil(es).', danger: true);
       setState(() {
         step = 2;
-        selectedCardIndex = order!.cards.indexWhere((c) => c.profile.id == missing.first.profile.id).clamp(0, order!.cards.length - 1);
+        selectedCardIndex = order!.cards
+            .indexWhere((c) => c.profile.id == missing.first.profile.id)
+            .clamp(0, order!.cards.length - 1);
       });
       return;
     }
@@ -235,7 +275,8 @@ class _SetupPageState extends State<SetupPage> {
         await repo.saveProfile(
           setupToken: token!,
           profileId: draft.profileId,
-          payload: draft.toPayload(logoUrl: logoUrl, primaryColor: brandPrimaryColor),
+          payload: draft.toPayload(
+              logoUrl: logoUrl, primaryColor: brandPrimaryColor),
         );
       }
       await repo.submitOrder(token!);
@@ -249,13 +290,15 @@ class _SetupPageState extends State<SetupPage> {
     }
   }
 
-  List<SetupCard> _missingProfiles() => (order?.cards ?? []).where((c) => drafts[c.profile.id]?.hasRequiredName != true).toList();
+  List<SetupCard> _missingProfiles() => (order?.cards ?? [])
+      .where((c) => drafts[c.profile.id]?.hasRequiredName != true)
+      .toList();
 
   Future<bool?> _confirmSubmitDialog() {
     return showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      barrierColor: TapLoopColors.brand.withOpacity(.16),
+      barrierColor: TapLoopColors.brand.withValues(alpha: 0.16),
       builder: (context) => Dialog(
         elevation: 0,
         backgroundColor: Colors.transparent,
@@ -273,19 +316,26 @@ class _SetupPageState extends State<SetupPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.check_circle_outline_rounded, color: TapLoopColors.brand, size: 40),
+                const Icon(Icons.check_circle_outline_rounded,
+                    color: TapLoopColors.brand, size: 40),
                 const SizedBox(height: 14),
-                Text('¿Iniciar producción?', style: Theme.of(context).textTheme.headlineMedium),
+                Text('¿Iniciar producción?',
+                    style: Theme.of(context).textTheme.headlineMedium),
                 const SizedBox(height: 8),
-                Text('Revisaremos tus datos y prepararemos tus tarjetas.', style: Theme.of(context).textTheme.bodyLarge),
+                Text('Revisaremos tus datos y prepararemos tus tarjetas.',
+                    style: Theme.of(context).textTheme.bodyLarge),
                 const SizedBox(height: 22),
                 Row(
                   children: [
-                    Expanded(child: OutlinedButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Editar'))),
+                    Expanded(
+                        child: OutlinedButton(
+                            onPressed: () => Navigator.of(context).pop(false),
+                            child: const Text('Editar'))),
                     const SizedBox(width: 12),
                     Expanded(
                       child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(backgroundColor: TapLoopColors.brand),
+                        style: ElevatedButton.styleFrom(
+                            backgroundColor: TapLoopColors.brand),
                         onPressed: () => Navigator.of(context).pop(true),
                         child: const Text('Confirmar'),
                       ),
@@ -303,9 +353,101 @@ class _SetupPageState extends State<SetupPage> {
   void _goToStep(int value) => setState(() => step = value.clamp(0, 4));
 
   void _snack(String message, {bool danger = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: danger ? TapLoopColors.danger : TapLoopColors.ink),
+    final overlay = Overlay.of(context);
+
+    _snackTimer?.cancel();
+    _snackOverlay?.remove();
+
+    _snackOverlay = OverlayEntry(
+      builder: (context) => _TopRightSnackBar(
+        message: message,
+        backgroundColor: danger ? TapLoopColors.danger : TapLoopColors.ink,
+      ),
     );
+
+    overlay.insert(_snackOverlay!);
+    _snackTimer = Timer(const Duration(seconds: 3), () {
+      _snackOverlay?.remove();
+      _snackOverlay = null;
+    });
+  }
+
+  String _normalizeHexColor(String input) {
+    final cleaned = input.trim().replaceAll('#', '').toUpperCase();
+    final short = RegExp(r'^[0-9A-F]{3}$');
+    final full = RegExp(r'^[0-9A-F]{6}$');
+    if (short.hasMatch(cleaned)) {
+      final expanded = cleaned.split('').map((c) => '$c$c').join();
+      return '#$expanded';
+    }
+    if (full.hasMatch(cleaned)) return '#$cleaned';
+    return '#FF5A3D';
+  }
+
+  Color _hexToColor(String hex) {
+    final normalized = _normalizeHexColor(hex).replaceFirst('#', '');
+    return Color(int.parse('FF$normalized', radix: 16));
+  }
+
+  String _colorToHex(Color color) {
+    final rgb = color.toARGB32() & 0x00FFFFFF;
+    return '#${rgb.toRadixString(16).padLeft(6, '0').toUpperCase()}';
+  }
+
+  Future<void> _pickBrandColor() async {
+    var selected = _hexToColor(brandPrimaryColor);
+    final applied = await showDialog<Color>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Color principal'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ColorPicker(
+                pickerColor: selected,
+                onColorChanged: (value) => selected = value,
+                enableAlpha: false,
+                hexInputBar: true,
+                displayThumbColor: true,
+                portraitOnly: true,
+                labelTypes: const [],
+                pickerAreaBorderRadius:
+                    const BorderRadius.all(Radius.circular(18)),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Hexadecimal: ${_colorToHex(selected)}',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: TapLoopColors.text,
+                      fontWeight: FontWeight.w900,
+                    ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(selected),
+            child: const Text('Usar color'),
+          ),
+        ],
+      ),
+    );
+
+    if (applied == null || !mounted) return;
+    setState(() => brandPrimaryColor = _colorToHex(applied));
+  }
+
+  Future<void> _openSupportEmail() async {
+    if (!await _launchSupportEmail()) {
+      if (mounted) _snack('No se pudo abrir tu app de correo.', danger: true);
+    }
   }
 
   String _cleanError(Object e) {
@@ -320,7 +462,8 @@ class _SetupPageState extends State<SetupPage> {
   Widget build(BuildContext context) {
     return AppShell(
       child: loading
-          ? const Center(child: CircularProgressIndicator(color: TapLoopColors.brand))
+          ? const Center(
+              child: CircularProgressIndicator(color: TapLoopColors.brand))
           : error != null
               ? _ErrorState(message: error!)
               : _content(context),
@@ -333,7 +476,8 @@ class _SetupPageState extends State<SetupPage> {
     final isMobile = width < 820;
 
     return SingleChildScrollView(
-      padding: EdgeInsets.symmetric(horizontal: isMobile ? 18 : 32, vertical: isMobile ? 24 : 38),
+      padding: EdgeInsets.symmetric(
+          horizontal: isMobile ? 18 : 32, vertical: isMobile ? 24 : 38),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 980),
@@ -342,7 +486,10 @@ class _SetupPageState extends State<SetupPage> {
             children: [
               _hero(o),
               const SizedBox(height: 26),
-              StepIndicator(currentStep: step, steps: steps, onStepTap: (i) => _goToStep(i)),
+              StepIndicator(
+                  currentStep: step,
+                  steps: steps,
+                  onStepTap: (i) => _goToStep(i)),
               const SizedBox(height: 24),
               if (o.isSubmitted) _SubmittedBanner(order: o),
               if (!o.isSubmitted) ...[
@@ -370,9 +517,12 @@ class _SetupPageState extends State<SetupPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Configura tus tarjetas', style: Theme.of(context).textTheme.headlineLarge),
+              Text('Configura tus tarjetas',
+                  style: Theme.of(context).textTheme.headlineLarge),
               const SizedBox(height: 10),
-              Text('Orden ${o.orderNumber}. Completa logo y datos para iniciar producción.', style: Theme.of(context).textTheme.bodyLarge),
+              Text(
+                  'Orden ${o.orderNumber}. Completa logo y datos para iniciar producción.',
+                  style: Theme.of(context).textTheme.bodyLarge),
             ],
           ),
         ),
@@ -388,13 +538,16 @@ class _SetupPageState extends State<SetupPage> {
       decoration: BoxDecoration(
         color: TapLoopColors.softOrange,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: TapLoopColors.brand.withOpacity(.22)),
+        border: Border.all(color: TapLoopColors.brand.withValues(alpha: 0.22)),
       ),
-      child: Text(text, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: TapLoopColors.brand, fontWeight: FontWeight.w900)),
+      child: Text(text,
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: TapLoopColors.brand, fontWeight: FontWeight.w900)),
     );
   }
 
-  int _completedDrafts() => drafts.values.where((d) => d.hasRequiredName).length;
+  int _completedDrafts() =>
+      drafts.values.where((d) => d.hasRequiredName).length;
 
   Widget _brandStep() {
     return _plainSection(
@@ -416,13 +569,48 @@ class _SetupPageState extends State<SetupPage> {
             onPicked: _uploadLogo,
           ),
           const SizedBox(height: 16),
-          TextFormField(
-            initialValue: brandPrimaryColor,
-            decoration: const InputDecoration(labelText: 'Color principal', hintText: '#FF5A3D'),
-            onChanged: (v) => brandPrimaryColor = v,
+          InkWell(
+            onTap: _pickBrandColor,
+            borderRadius: BorderRadius.circular(14),
+            child: InputDecorator(
+              decoration: const InputDecoration(
+                labelText: 'Color principal',
+                helperText: 'Se guarda como hexadecimal.',
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: _hexToColor(brandPrimaryColor),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: TapLoopColors.line),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      brandPrimaryColor,
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                            color: TapLoopColors.text,
+                            fontWeight: FontWeight.w800,
+                          ),
+                    ),
+                  ),
+                  const Icon(Icons.colorize_rounded,
+                      color: TapLoopColors.muted),
+                ],
+              ),
+            ),
           ),
           const SizedBox(height: 24),
-          _footerNav(showBack: false, primaryText: 'Continuar', onPrimary: saving ? null : _saveCompany, secondaryText: 'Guardar', onSecondary: saving ? null : () => _saveCompany(moveNext: false)),
+          _footerNav(
+              showBack: false,
+              primaryText: 'Continuar',
+              onPrimary: saving ? null : _saveCompany,
+              secondaryText: 'Guardar',
+              onSecondary: saving ? null : () => _saveCompany(moveNext: false)),
         ],
       ),
     );
@@ -436,12 +624,23 @@ class _SetupPageState extends State<SetupPage> {
       child: Column(
         children: [
           isMobile
-              ? Column(children: [_usageOption(true), const SizedBox(height: 12), _usageOption(false)])
-              : Row(children: [Expanded(child: _usageOption(true)), const SizedBox(width: 14), Expanded(child: _usageOption(false))]),
+              ? Column(children: [
+                  _usageOption(true),
+                  const SizedBox(height: 12),
+                  _usageOption(false)
+                ])
+              : Row(children: [
+                  Expanded(child: _usageOption(true)),
+                  const SizedBox(width: 14),
+                  Expanded(child: _usageOption(false))
+                ]),
           const SizedBox(height: 22),
           _simpleOrderSummary(),
           const SizedBox(height: 24),
-          _footerNav(primaryText: 'Continuar', onPrimary: () => _goToStep(2), onBack: () => _goToStep(0)),
+          _footerNav(
+              primaryText: 'Continuar',
+              onPrimary: () => _goToStep(2),
+              onBack: () => _goToStep(0)),
         ],
       ),
     );
@@ -456,15 +655,26 @@ class _SetupPageState extends State<SetupPage> {
         selected: selected,
         child: Row(
           children: [
-            Icon(selected ? Icons.check_circle : (sameForAll ? Icons.copy_all_rounded : Icons.badge_outlined), color: selected ? TapLoopColors.brand : TapLoopColors.ink),
+            Icon(
+                selected
+                    ? Icons.check_circle
+                    : (sameForAll
+                        ? Icons.copy_all_rounded
+                        : Icons.badge_outlined),
+                color: selected ? TapLoopColors.brand : TapLoopColors.ink),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(sameForAll ? 'Mismo perfil' : 'Perfil por tarjeta', style: Theme.of(context).textTheme.titleMedium),
+                  Text(sameForAll ? 'Mismo perfil' : 'Perfil por tarjeta',
+                      style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 4),
-                  Text(sameForAll ? 'Una persona, varias tarjetas.' : 'Equipo o datos distintos.', style: Theme.of(context).textTheme.bodyMedium),
+                  Text(
+                      sameForAll
+                          ? 'Una persona, varias tarjetas.'
+                          : 'Equipo o datos distintos.',
+                      style: Theme.of(context).textTheme.bodyMedium),
                 ],
               ),
             ),
@@ -481,7 +691,8 @@ class _SetupPageState extends State<SetupPage> {
       runSpacing: 10,
       children: [
         _typePill('PVC NFC', o.pvcCount, Icons.credit_card_rounded),
-        _typePill('Metálicas NFC', o.metalCount, Icons.workspace_premium_rounded),
+        _typePill(
+            'Metálicas NFC', o.metalCount, Icons.workspace_premium_rounded),
       ],
     );
   }
@@ -489,13 +700,16 @@ class _SetupPageState extends State<SetupPage> {
   Widget _typePill(String label, int count, IconData icon) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(color: TapLoopColors.soft, borderRadius: BorderRadius.circular(999)),
+      decoration: BoxDecoration(
+          color: TapLoopColors.soft, borderRadius: BorderRadius.circular(999)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 18, color: TapLoopColors.brand),
           const SizedBox(width: 8),
-          Text('$label: $count', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: TapLoopColors.text, fontWeight: FontWeight.w900)),
+          Text('$label: $count',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: TapLoopColors.text, fontWeight: FontWeight.w900)),
         ],
       ),
     );
@@ -521,7 +735,11 @@ class _SetupPageState extends State<SetupPage> {
       subtitle: 'Selecciona una tarjeta y captura su perfil.',
       child: isMobile
           ? Column(children: [selector, const SizedBox(height: 18), form])
-          : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [SizedBox(width: 310, child: selector), const SizedBox(width: 22), Expanded(child: form)]),
+          : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(width: 310, child: selector),
+              const SizedBox(width: 22),
+              Expanded(child: form)
+            ]),
     );
   }
 
@@ -537,7 +755,9 @@ class _SetupPageState extends State<SetupPage> {
     final d = drafts[card.profile.id];
     final complete = d?.hasRequiredName == true;
     final selected = index == selectedCardIndex;
-    final displayName = d?.displayName.isNotEmpty == true ? d!.displayName : 'Tarjeta ${index + 1}';
+    final displayName = d?.displayName.isNotEmpty == true
+        ? d!.displayName
+        : 'Tarjeta ${index + 1}';
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -549,17 +769,25 @@ class _SetupPageState extends State<SetupPage> {
           decoration: BoxDecoration(
             color: selected ? TapLoopColors.softOrange : TapLoopColors.soft,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: selected ? TapLoopColors.brand.withOpacity(.35) : Colors.transparent),
+            border: Border.all(
+                color: selected
+                    ? TapLoopColors.brand.withValues(alpha: 0.35)
+                    : Colors.transparent),
           ),
           child: Row(
             children: [
-              Icon(complete ? Icons.check_circle : Icons.circle_outlined, color: complete ? TapLoopColors.success : TapLoopColors.muted, size: 20),
+              Icon(complete ? Icons.check_circle : Icons.circle_outlined,
+                  color: complete ? TapLoopColors.success : TapLoopColors.muted,
+                  size: 20),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(displayName, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w900, color: TapLoopColors.text)),
+                    Text(displayName,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w900,
+                            color: TapLoopColors.text)),
                     const SizedBox(height: 4),
                     _cardTypeBadge(card),
                   ],
@@ -595,7 +823,12 @@ class _SetupPageState extends State<SetupPage> {
           if (!shared) ...[
             Row(
               children: [
-                Expanded(child: Text(card.isMetal ? 'Tarjeta metálica NFC' : 'Tarjeta PVC NFC', style: Theme.of(context).textTheme.titleLarge)),
+                Expanded(
+                    child: Text(
+                        card.isMetal
+                            ? 'Tarjeta metálica NFC'
+                            : 'Tarjeta PVC NFC',
+                        style: Theme.of(context).textTheme.titleLarge)),
                 _StatusPill(complete: draft.hasRequiredName),
               ],
             ),
@@ -612,21 +845,37 @@ class _SetupPageState extends State<SetupPage> {
           const SizedBox(height: 18),
           LayoutBuilder(builder: (context, constraints) {
             final two = constraints.maxWidth > 720;
-            final fieldWidth = two ? (constraints.maxWidth - 14) / 2 : constraints.maxWidth;
+            final fieldWidth =
+                two ? (constraints.maxWidth - 14) / 2 : constraints.maxWidth;
             return Wrap(
               spacing: 14,
               runSpacing: 14,
               children: [
-                _field('Nombre *', draft.firstName, (v) => draft.firstName = v, required: true, width: fieldWidth),
-                _field('Apellido', draft.lastName, (v) => draft.lastName = v, width: fieldWidth),
-                _field('Puesto', draft.position, (v) => draft.position = v, width: fieldWidth),
-                _field('Empresa', draft.company.isEmpty ? companyName : draft.company, (v) => draft.company = v, width: fieldWidth),
-                _field('Correo', draft.email, (v) => draft.email = v, width: fieldWidth),
-                _field('WhatsApp', draft.phone, (v) => draft.phone = v, width: fieldWidth),
-                _field('Sitio web', draft.website, (v) => draft.website = v, width: fieldWidth),
-                _field('LinkedIn', draft.linkedinUrl, (v) => draft.linkedinUrl = v, width: fieldWidth),
-                _field('Instagram', draft.instagramUrl, (v) => draft.instagramUrl = v, width: fieldWidth),
-                _field('Notas', draft.notes, (v) => draft.notes = v, width: constraints.maxWidth, maxLines: 3),
+                _field('Nombre *', draft.firstName, (v) => draft.firstName = v,
+                    required: true, width: fieldWidth),
+                _field('Apellido', draft.lastName, (v) => draft.lastName = v,
+                    width: fieldWidth),
+                _field('Puesto', draft.position, (v) => draft.position = v,
+                    width: fieldWidth),
+                _field(
+                    'Empresa',
+                    draft.company.isEmpty ? companyName : draft.company,
+                    (v) => draft.company = v,
+                    width: fieldWidth),
+                _field('Correo', draft.email, (v) => draft.email = v,
+                    width: fieldWidth),
+                _field('WhatsApp', draft.phone, (v) => draft.phone = v,
+                    width: fieldWidth),
+                _field('Sitio web', draft.website, (v) => draft.website = v,
+                    width: fieldWidth),
+                _field(
+                    'LinkedIn', draft.linkedinUrl, (v) => draft.linkedinUrl = v,
+                    width: fieldWidth),
+                _field('Instagram', draft.instagramUrl,
+                    (v) => draft.instagramUrl = v,
+                    width: fieldWidth),
+                _field('Notas', draft.notes, (v) => draft.notes = v,
+                    width: constraints.maxWidth, maxLines: 3),
               ],
             );
           }),
@@ -643,14 +892,19 @@ class _SetupPageState extends State<SetupPage> {
     );
   }
 
-  Widget _field(String label, String initial, ValueChanged<String> onChanged, {bool required = false, double? width, int maxLines = 1}) {
+  Widget _field(String label, String initial, ValueChanged<String> onChanged,
+      {bool required = false, double? width, int maxLines = 1}) {
     return SizedBox(
       width: width,
       child: TextFormField(
         initialValue: initial,
         maxLines: maxLines,
         decoration: InputDecoration(labelText: label),
-        validator: required ? (v) => (v == null || v.trim().isEmpty) ? 'El nombre es obligatorio.' : null : null,
+        validator: required
+            ? (v) => (v == null || v.trim().isEmpty)
+                ? 'El nombre es obligatorio.'
+                : null
+            : null,
         onChanged: onChanged,
         onSaved: (v) => onChanged(v ?? ''),
       ),
@@ -670,11 +924,19 @@ class _SetupPageState extends State<SetupPage> {
             const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerLeft,
-              child: Text('Faltan ${missing.length} perfil(es) con nombre.', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: TapLoopColors.danger, fontWeight: FontWeight.w900)),
+              child: Text('Faltan ${missing.length} perfil(es) con nombre.',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: TapLoopColors.danger,
+                      fontWeight: FontWeight.w900)),
             ),
           ],
           const SizedBox(height: 24),
-          _footerNav(primaryText: 'Enviar a producción', primaryIcon: Icons.send_rounded, primaryOrange: true, onPrimary: saving ? null : _submit, onBack: () => _goToStep(2)),
+          _footerNav(
+              primaryText: 'Enviar a producción',
+              primaryIcon: Icons.send_rounded,
+              primaryOrange: true,
+              onPrimary: saving ? null : _submit,
+              onBack: () => _goToStep(2)),
         ],
       ),
     );
@@ -687,12 +949,19 @@ class _SetupPageState extends State<SetupPage> {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(color: TapLoopColors.soft, borderRadius: BorderRadius.circular(14)),
+      decoration: BoxDecoration(
+          color: TapLoopColors.soft, borderRadius: BorderRadius.circular(14)),
       child: Row(
         children: [
-          Icon(ok ? Icons.check_circle : Icons.error_outline, color: ok ? TapLoopColors.success : TapLoopColors.danger, size: 20),
+          Icon(ok ? Icons.check_circle : Icons.error_outline,
+              color: ok ? TapLoopColors.success : TapLoopColors.danger,
+              size: 20),
           const SizedBox(width: 12),
-          Expanded(child: Text(name.isEmpty ? 'Tarjeta ${index + 1} sin nombre' : name, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: TapLoopColors.text, fontWeight: FontWeight.w900))),
+          Expanded(
+              child: Text(
+                  name.isEmpty ? 'Tarjeta ${index + 1} sin nombre' : name,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: TapLoopColors.text, fontWeight: FontWeight.w900))),
           _cardTypeBadge(card),
         ],
       ),
@@ -703,11 +972,15 @@ class _SetupPageState extends State<SetupPage> {
     return _plainSection(
       title: 'Listo',
       subtitle: 'Recibimos tus datos para iniciar producción.',
-      child: const Icon(Icons.check_circle, color: TapLoopColors.success, size: 44),
+      child: const Icon(Icons.check_circle,
+          color: TapLoopColors.success, size: 44),
     );
   }
 
-  Widget _plainSection({required String title, required String subtitle, required Widget child}) {
+  Widget _plainSection(
+      {required String title,
+      required String subtitle,
+      required Widget child}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -736,12 +1009,29 @@ class _SetupPageState extends State<SetupPage> {
       alignment: WrapAlignment.end,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (showBack) OutlinedButton.icon(onPressed: saving ? null : onBack, icon: const Icon(Icons.arrow_back_rounded), label: const Text('Regresar')),
-        if (secondaryText != null) OutlinedButton(onPressed: saving ? null : onSecondary, child: Text(secondaryText)),
+        if (showBack)
+          OutlinedButton.icon(
+              onPressed: saving ? null : onBack,
+              icon: const Icon(Icons.arrow_back_rounded),
+              label: const Text('Regresar')),
+        if (secondaryText != null)
+          OutlinedButton(
+              onPressed: saving ? null : onSecondary,
+              child: Text(secondaryText)),
         ElevatedButton.icon(
-          style: primaryOrange ? ElevatedButton.styleFrom(backgroundColor: TapLoopColors.brand, foregroundColor: Colors.white) : null,
+          style: primaryOrange
+              ? ElevatedButton.styleFrom(
+                  backgroundColor: TapLoopColors.brand,
+                  foregroundColor: Colors.white)
+              : null,
           onPressed: onPrimary,
-          icon: saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : Icon(primaryIcon),
+          icon: saving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Colors.white))
+              : Icon(primaryIcon),
           label: Text(primaryText),
         ),
       ],
@@ -750,9 +1040,33 @@ class _SetupPageState extends State<SetupPage> {
 
   Widget _supportLine() {
     return Center(
-      child: SelectableText(
-        '¿Necesitas ayuda? hola@taploop.com.mx',
-        style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: TapLoopColors.muted, fontWeight: FontWeight.w700),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 6,
+        children: [
+          Text(
+            '¿Necesitas ayuda?',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: TapLoopColors.muted,
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
+          InkWell(
+            onTap: _openSupportEmail,
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              child: Text(
+                _supportEmail,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: TapLoopColors.brand,
+                      fontWeight: FontWeight.w900,
+                    ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -766,7 +1080,9 @@ class _StatusPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       complete ? 'Listo' : 'Pendiente',
-      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: complete ? TapLoopColors.success : TapLoopColors.muted, fontWeight: FontWeight.w900),
+      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+          color: complete ? TapLoopColors.success : TapLoopColors.muted,
+          fontWeight: FontWeight.w900),
     );
   }
 }
@@ -783,7 +1099,10 @@ class _SubmittedBanner extends StatelessWidget {
         children: [
           const Icon(Icons.check_circle, color: TapLoopColors.success),
           const SizedBox(width: 12),
-          Expanded(child: Text('Esta orden ya fue enviada a producción.', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: TapLoopColors.text, fontWeight: FontWeight.w900))),
+          Expanded(
+              child: Text('Esta orden ya fue enviada a producción.',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: TapLoopColors.text, fontWeight: FontWeight.w900))),
         ],
       ),
     );
@@ -805,14 +1124,118 @@ class _ErrorState extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.link_off_rounded, size: 42, color: TapLoopColors.danger),
+                const Icon(Icons.link_off_rounded,
+                    size: 42, color: TapLoopColors.danger),
                 const SizedBox(height: 14),
-                Text('No pudimos abrir esta configuración', style: Theme.of(context).textTheme.headlineMedium, textAlign: TextAlign.center),
+                Text('No pudimos abrir esta configuración',
+                    style: Theme.of(context).textTheme.headlineMedium,
+                    textAlign: TextAlign.center),
                 const SizedBox(height: 8),
-                Text(message, style: Theme.of(context).textTheme.bodyLarge, textAlign: TextAlign.center),
+                Text(message,
+                    style: Theme.of(context).textTheme.bodyLarge,
+                    textAlign: TextAlign.center),
                 const SizedBox(height: 16),
-                SelectableText('hola@taploop.com.mx', style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w900, color: TapLoopColors.brand)),
+                InkWell(
+                  onTap: () => _launchSupportEmail(),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    child: Text(
+                      _supportEmail,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w900,
+                            color: TapLoopColors.brand,
+                          ),
+                    ),
+                  ),
+                ),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TopRightSnackBar extends StatefulWidget {
+  const _TopRightSnackBar({
+    required this.message,
+    required this.backgroundColor,
+  });
+
+  final String message;
+  final Color backgroundColor;
+
+  @override
+  State<_TopRightSnackBar> createState() => _TopRightSnackBarState();
+}
+
+class _TopRightSnackBarState extends State<_TopRightSnackBar>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+  )..forward();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.of(context).size.width;
+    final isMobile = width < 640;
+
+    return IgnorePointer(
+      child: SafeArea(
+        child: Align(
+          alignment: Alignment.topRight,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 16, left: 16, right: 16),
+            child: ConstrainedBox(
+              constraints:
+                  BoxConstraints(maxWidth: isMobile ? width - 32 : 360),
+              child: FadeTransition(
+                opacity:
+                    CurvedAnimation(parent: _controller, curve: Curves.easeOut),
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0.08, -0.12),
+                    end: Offset.zero,
+                  ).animate(CurvedAnimation(
+                      parent: _controller, curve: Curves.easeOutCubic)),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 14),
+                      decoration: BoxDecoration(
+                        color: widget.backgroundColor,
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x26000000),
+                            blurRadius: 24,
+                            offset: Offset(0, 12),
+                          ),
+                        ],
+                      ),
+                      child: Text(
+                        widget.message,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                            ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
