@@ -199,6 +199,9 @@ class _SetupPageState extends State<SetupPage> {
       return;
     }
 
+    final confirmed = await _confirmSubmitDialog();
+    if (confirmed != true) return;
+
     setState(() => saving = true);
     try {
       for (final card in order!.cards) {
@@ -218,6 +221,80 @@ class _SetupPageState extends State<SetupPage> {
     } finally {
       if (mounted) setState(() => saving = false);
     }
+  }
+
+  Future<bool?> _confirmSubmitDialog() {
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: TapLoopColors.brand.withOpacity(.18),
+      builder: (context) {
+        return Dialog(
+          elevation: 0,
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF3F0),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: TapLoopColors.brand.withOpacity(.26)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: TapLoopColors.brand.withOpacity(.14),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Icon(Icons.send_rounded, color: TapLoopColors.brand),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    '¿Confirmas tus tarjetas para iniciar producción?',
+                    style: Theme.of(context).textTheme.headlineMedium,
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Al confirmar, enviaremos tus datos al equipo de TapLoop para comenzar diseño y producción. Podrás volver a revisar la información, pero cualquier cambio posterior puede requerir validación manual.',
+                    style: Theme.of(context).textTheme.bodyLarge,
+                  ),
+                  const SizedBox(height: 22),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.of(context).pop(false),
+                          child: const Text('Seguir editando'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: TapLoopColors.brand,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () => Navigator.of(context).pop(true),
+                          icon: const Icon(Icons.check_circle_outline_rounded),
+                          label: const Text('Confirmar producción'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 
   void _snack(String message, {bool danger = false}) {
@@ -553,7 +630,15 @@ class _SetupPageState extends State<SetupPage> {
             children: [
               OutlinedButton(onPressed: saving ? null : () => setState(() => step = 1), child: const Text('Regresar a perfiles')),
               const Spacer(),
-              ElevatedButton.icon(onPressed: saving ? null : _submit, icon: const Icon(Icons.send_rounded), label: const Text('Enviar a producción')),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: TapLoopColors.brand,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: saving ? null : _submit,
+                icon: const Icon(Icons.send_rounded),
+                label: const Text('Enviar a producción'),
+              ),
             ],
           ),
         ],
