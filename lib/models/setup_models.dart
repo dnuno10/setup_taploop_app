@@ -64,9 +64,7 @@ class SetupOrder {
       companyName: _nullableString(json['company_name']),
       companyLogoUrl: _nullableString(json['company_logo_url']),
       brandPrimaryColor: _nullableString(json['brand_primary_color']),
-      cards: cardsJson
-          .map((e) => SetupCard.fromJson(Map<String, dynamic>.from(e as Map)))
-          .toList(),
+      cards: cardsJson.map((e) => SetupCard.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
     );
   }
 
@@ -108,17 +106,21 @@ class SetupCard {
     );
   }
 
-  bool get isMetal => cardType.toLowerCase().contains('metal');
-  bool get isPvc => !isMetal;
+  bool get isMetal {
+    final value = '$cardType $productTitle $applicationId'.toLowerCase();
+    return value.contains('metal');
+  }
 
-  String get typeLabel => isMetal ? 'Metálica NFC' : 'PVC NFC';
+  bool get isPvc => !isMetal;
+  String get typeLabel => isMetal ? 'Tarjeta metálica NFC' : 'Tarjeta PVC NFC';
+  String get shortTypeLabel => isMetal ? 'Metálica NFC' : 'PVC NFC';
   String get typeDescription => isMetal
-      ? 'Tarjeta premium metálica. Revisa bien qué datos van en esta tarjeta.'
-      : 'Tarjeta PVC personalizada. Revisa bien qué datos van en esta tarjeta.';
+      ? 'Esta tarjeta es metálica. Revisa que los datos correspondan a quien usará esta pieza premium.'
+      : 'Esta tarjeta es PVC personalizada. Revisa que los datos correspondan a esta tarjeta.';
 
   String label(int index) {
     final number = cardNumber.trim().isEmpty ? '#${index + 1}' : cardNumber.trim();
-    return 'Tarjeta $number · $typeLabel';
+    return 'Tarjeta $number · $shortTypeLabel';
   }
 }
 
@@ -260,28 +262,6 @@ class ProfileDraft {
     if (fullName.isNotEmpty) return fullName;
     if (profileName.trim().isNotEmpty) return profileName.trim();
     return '';
-  }
-
-  ProfileDraft copyForProfile(String newProfileId, {String? newSourceCardId}) {
-    return ProfileDraft(
-      profileId: newProfileId,
-      sourceCardId: newSourceCardId ?? sourceCardId,
-      profileName: profileName,
-      firstName: firstName,
-      lastName: lastName,
-      position: position,
-      company: company,
-      email: email,
-      phone: phone,
-      website: website,
-      linkedinUrl: linkedinUrl,
-      instagramUrl: instagramUrl,
-      facebookUrl: facebookUrl,
-      twitterUrl: twitterUrl,
-      address: address,
-      notes: notes,
-      profilePhotoUrl: profilePhotoUrl,
-    );
   }
 
   void copyValuesFrom(ProfileDraft other) {

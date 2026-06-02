@@ -15,6 +15,7 @@ class TapLoopColors {
   static const success = Color(0xFF16A34A);
   static const danger = Color(0xFFDC2626);
   static const warning = Color(0xFFF59E0B);
+  static const metal = Color(0xFF111827);
 }
 
 ThemeData tapLoopTheme() {

@@ -5,15 +5,11 @@ String? parseSetupToken() {
     if (value == null) return null;
     var text = value.trim();
     if (text.isEmpty) return null;
-
     while (text.startsWith('#')) text = text.substring(1).trim();
     while (text.startsWith('/')) text = text.substring(1).trim();
     if (text.isEmpty) return null;
-
     final lower = text.toLowerCase();
-    if (lower == 'setup' || lower == 'index.html' || lower == 'web') return null;
-    if (lower.contains('flutter_bootstrap')) return null;
-
+    if (lower == 'setup' || lower == 'index.html' || lower == 'web' || lower.contains('flutter_bootstrap')) return null;
     return text;
   }
 
@@ -22,26 +18,20 @@ String? parseSetupToken() {
       final value = clean(candidate.queryParameters[key]);
       if (value != null) return value;
     }
-
-    final segments = candidate.pathSegments
-        .map(clean)
-        .whereType<String>()
-        .where((segment) => segment.toLowerCase() != 'setup')
-        .toList();
-
+    final segments = candidate.pathSegments.map(clean).whereType<String>().where((s) => s.toLowerCase() != 'setup').toList();
     if (segments.isNotEmpty) return segments.last;
     return null;
   }
 
-  final directToken = fromUri(uri);
-  if (directToken != null) return directToken;
+  final direct = fromUri(uri);
+  if (direct != null) return direct;
 
   final fragment = uri.fragment.trim();
   if (fragment.isNotEmpty) {
     final normalized = fragment.startsWith('/') ? fragment : '/$fragment';
-    final fragmentUri = Uri.tryParse(normalized);
-    final fragmentToken = fragmentUri == null ? clean(fragment) : fromUri(fragmentUri);
-    if (fragmentToken != null) return fragmentToken;
+    final parsed = Uri.tryParse(normalized);
+    final token = parsed == null ? clean(fragment) : fromUri(parsed);
+    if (token != null) return token;
   }
 
   return null;

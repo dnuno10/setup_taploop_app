@@ -33,11 +33,7 @@ class StepIndicator extends StatelessWidget {
                     backgroundColor: i == currentStep ? TapLoopColors.brand : Colors.white,
                     child: Text(
                       '${i + 1}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w900,
-                        color: i == currentStep ? Colors.white : TapLoopColors.ink,
-                      ),
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: i == currentStep ? Colors.white : TapLoopColors.ink),
                     ),
                   ),
                   const SizedBox(width: 8),

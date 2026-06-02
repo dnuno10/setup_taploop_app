@@ -33,7 +33,6 @@ class FileUploadBox extends StatelessWidget {
       allowedExtensions: ['png', 'jpg', 'jpeg', 'webp', 'svg'],
       withData: true,
     );
-
     final file = result?.files.single;
     if (file?.bytes == null) return;
     onPicked(PickedAsset(bytes: file!.bytes!, name: file.name));
@@ -82,6 +81,8 @@ class FileUploadBox extends StatelessWidget {
                   Text(title, style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 5),
                   Text(hasFile ? 'Archivo cargado. Haz clic para reemplazarlo.' : description, style: Theme.of(context).textTheme.bodyMedium),
+                  const SizedBox(height: 4),
+                  Text('Máximo 5 MB · PNG, JPG, JPEG, WEBP o SVG', style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 12, color: TapLoopColors.muted2)),
                 ],
               ),
             ),

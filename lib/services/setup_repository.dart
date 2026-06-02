@@ -3,6 +3,7 @@ import 'package:mime/mime.dart';
 import 'package:path/path.dart' as path;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/setup_models.dart';
+import 'supabase_config.dart';
 
 class SetupRepository {
   SetupRepository(this.client);
@@ -14,28 +15,84 @@ class SetupRepository {
     return SetupOrder.fromRpc(Map<String, dynamic>.from(data as Map));
   }
 
-  Future<String> uploadAsset({
+  Future<String> uploadLogo({
     required String setupToken,
     required Uint8List bytes,
     required String fileName,
-    required String type,
+  }) async {
+    return _uploadImage(
+      bucket: TapLoopSupabaseConfig.logoBucket,
+      setupToken: setupToken,
+      bytes: bytes,
+      fileName: fileName,
+      objectPrefix: 'logo',
+    );
+  }
+
+  Future<String> uploadProfilePhoto({
+    required String setupToken,
+    required String profileId,
+    required Uint8List bytes,
+    required String fileName,
+  }) async {
+    return _uploadImage(
+      bucket: TapLoopSupabaseConfig.profileBucket,
+      setupToken: setupToken,
+      bytes: bytes,
+      fileName: fileName,
+      objectPrefix: '$profileId/profile-photo',
+    );
+  }
+
+  Future<String> _uploadImage({
+    required String bucket,
+    required String setupToken,
+    required Uint8List bytes,
+    required String fileName,
+    required String objectPrefix,
   }) async {
     if (bytes.isEmpty) throw Exception('El archivo está vacío.');
+    if (bytes.length > TapLoopSupabaseConfig.maxImageBytes) {
+      throw Exception('El archivo supera 5 MB.');
+    }
 
     final ext = path.extension(fileName).toLowerCase().replaceAll('.', '');
-    final safeExt = ext.isEmpty ? 'png' : ext;
-    final safeType = type.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '-');
-    final timestamp = DateTime.now().millisecondsSinceEpoch;
-    final objectPath = '$setupToken/$safeType-$timestamp.$safeExt';
-    final contentType = lookupMimeType(fileName, headerBytes: bytes) ?? 'application/octet-stream';
+    if (!TapLoopSupabaseConfig.allowedExtensions.contains(ext)) {
+      throw Exception('Formato no permitido. Usa PNG, JPG, JPEG, WEBP o SVG.');
+    }
 
-    await client.storage.from('setup-assets').uploadBinary(
+    final contentType = lookupMimeType(fileName, headerBytes: bytes) ?? _fallbackMime(ext);
+    if (!contentType.startsWith('image/')) {
+      throw Exception('Solo se permiten archivos de imagen.');
+    }
+
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    final safePrefix = objectPrefix.replaceAll(RegExp(r'[^a-zA-Z0-9_\-/]'), '-');
+    final objectPath = '$setupToken/$safePrefix-$timestamp.$ext';
+
+    await client.storage.from(bucket).uploadBinary(
       objectPath,
       bytes,
       fileOptions: FileOptions(contentType: contentType, upsert: true),
     );
 
-    return client.storage.from('setup-assets').getPublicUrl(objectPath);
+    return client.storage.from(bucket).getPublicUrl(objectPath);
+  }
+
+  String _fallbackMime(String ext) {
+    switch (ext) {
+      case 'jpg':
+      case 'jpeg':
+        return 'image/jpeg';
+      case 'png':
+        return 'image/png';
+      case 'webp':
+        return 'image/webp';
+      case 'svg':
+        return 'image/svg+xml';
+      default:
+        return 'application/octet-stream';
+    }
   }
 
   Future<void> saveCompany({

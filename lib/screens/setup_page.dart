@@ -61,6 +61,8 @@ class _SetupPageState extends State<SetupPage> {
         companyName = loaded.companyName ?? '';
         logoUrl = loaded.companyLogoUrl;
         brandPrimaryColor = loaded.brandPrimaryColor ?? '#FF5A3D';
+        drafts.clear();
+        formKeys.clear();
         for (final card in loaded.cards) {
           drafts[card.profile.id] = ProfileDraft.fromProfile(card.profile, sourceCardId: card.id);
           formKeys[card.profile.id] = GlobalKey<FormState>();
@@ -90,6 +92,7 @@ class _SetupPageState extends State<SetupPage> {
         }
         formKeys[card.profile.id] ??= GlobalKey<FormState>();
       }
+      if (selectedCardIndex >= loaded.cards.length) selectedCardIndex = 0;
     });
   }
 
@@ -117,12 +120,7 @@ class _SetupPageState extends State<SetupPage> {
     if (token == null) return;
     setState(() => saving = true);
     try {
-      final url = await repo.uploadAsset(
-        setupToken: token!,
-        bytes: asset.bytes,
-        fileName: asset.name,
-        type: 'company-logo',
-      );
+      final url = await repo.uploadLogo(setupToken: token!, bytes: asset.bytes, fileName: asset.name);
       setState(() => logoUrl = url);
       await repo.saveCompany(
         setupToken: token!,
@@ -130,7 +128,7 @@ class _SetupPageState extends State<SetupPage> {
         logoUrl: url,
         brandPrimaryColor: brandPrimaryColor,
       );
-      _snack('Logo cargado.');
+      _snack('Logo cargado correctamente.');
     } catch (e) {
       _snack('No se pudo subir el logo. ${_cleanError(e)}', danger: true);
     } finally {
@@ -142,11 +140,11 @@ class _SetupPageState extends State<SetupPage> {
     if (token == null) return;
     setState(() => saving = true);
     try {
-      final url = await repo.uploadAsset(
+      final url = await repo.uploadProfilePhoto(
         setupToken: token!,
+        profileId: card.profile.id,
         bytes: asset.bytes,
         fileName: asset.name,
-        type: 'profile-${card.profile.id}',
       );
       setState(() {
         drafts[card.profile.id]?.profilePhotoUrl = url;
@@ -166,7 +164,6 @@ class _SetupPageState extends State<SetupPage> {
 
   Future<void> _saveProfile(SetupCard card, {bool moveNext = false, bool quiet = false}) async {
     if (token == null) return;
-
     final draft = drafts[card.profile.id];
     if (draft == null) return;
 
@@ -177,7 +174,7 @@ class _SetupPageState extends State<SetupPage> {
     setState(() => saving = true);
     try {
       if (useSameProfileForAllCards) {
-        await _saveSharedDraft(card, draft);
+        await _saveSharedDraft(draft);
       } else {
         await repo.saveProfile(
           setupToken: token!,
@@ -208,7 +205,7 @@ class _SetupPageState extends State<SetupPage> {
     }
   }
 
-  Future<void> _saveSharedDraft(SetupCard sourceCard, ProfileDraft sourceDraft) async {
+  Future<void> _saveSharedDraft(ProfileDraft sourceDraft) async {
     for (final card in order!.cards) {
       final target = drafts[card.profile.id];
       if (target == null) continue;
@@ -229,7 +226,8 @@ class _SetupPageState extends State<SetupPage> {
       _snack('Falta agregar el nombre en ${missing.length} perfil(es).', danger: true);
       setState(() {
         step = 2;
-        selectedCardIndex = order!.cards.indexWhere((c) => c.profile.id == missing.first.profile.id).clamp(0, order!.cards.length - 1);
+        final idx = order!.cards.indexWhere((c) => c.profile.id == missing.first.profile.id);
+        selectedCardIndex = idx < 0 ? 0 : idx;
       });
       return;
     }
@@ -324,7 +322,7 @@ class _SetupPageState extends State<SetupPage> {
 
   void _goToStep(int value) {
     if (!mounted) return;
-    setState(() => step = value.clamp(0, 4));
+    setState(() => step = value.clamp(0, steps.length - 1));
   }
 
   void _snack(String message, {bool danger = false}) {
@@ -479,7 +477,7 @@ class _SetupPageState extends State<SetupPage> {
           const SizedBox(height: 16),
           FileUploadBox(
             title: 'Logo principal',
-            description: 'PNG, JPG, WEBP o SVG. Se relacionará directamente con esta orden.',
+            description: 'Se guardará en la cubeta setup-logo y quedará relacionado con esta orden.',
             currentUrl: logoUrl,
             onPicked: _uploadLogo,
           ),
@@ -524,18 +522,12 @@ class _SetupPageState extends State<SetupPage> {
             body: 'Ideal para equipos. Cada tarjeta conserva sus datos, y distinguimos si es PVC o metálica.',
             onTap: () => setState(() => useSameProfileForAllCards = false),
           );
-          return isMobile
-              ? Column(children: [option1, const SizedBox(height: 14), option2])
-              : Row(children: [Expanded(child: option1), const SizedBox(width: 16), Expanded(child: option2)]);
+          return isMobile ? Column(children: [option1, const SizedBox(height: 14), option2]) : Row(children: [Expanded(child: option1), const SizedBox(width: 16), Expanded(child: option2)]);
         }),
         const SizedBox(height: 18),
         _cardTypeSummary(),
         const SizedBox(height: 24),
-        _footerNav(
-          primaryText: 'Continuar a datos',
-          onPrimary: saving ? null : () => _goToStep(2),
-          onBack: () => _goToStep(0),
-        ),
+        _footerNav(primaryText: 'Continuar a datos', onPrimary: saving ? null : () => _goToStep(2), onBack: () => _goToStep(0)),
       ],
     );
   }
@@ -608,17 +600,11 @@ class _SetupPageState extends State<SetupPage> {
 
   Widget _profilesStep(bool isMobile) {
     final cards = order!.cards;
+    if (cards.isEmpty) return _ErrorState(message: 'Esta orden no tiene tarjetas relacionadas.');
     final selected = cards[selectedCardIndex.clamp(0, cards.length - 1)];
 
     if (useSameProfileForAllCards) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _sameProfileNotice(),
-          const SizedBox(height: 18),
-          _profileForm(selected, shared: true),
-        ],
-      );
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [_sameProfileNotice(), const SizedBox(height: 18), _profileForm(selected, shared: true)]);
     }
 
     final list = TapCard(
@@ -631,17 +617,12 @@ class _SetupPageState extends State<SetupPage> {
           const SizedBox(height: 14),
           for (var i = 0; i < cards.length; i++) _cardSelector(cards[i], i),
           const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: saving ? null : () => _goToStep(3),
-            icon: const Icon(Icons.fact_check_outlined),
-            label: const Text('Revisar todo'),
-          ),
+          OutlinedButton.icon(onPressed: saving ? null : () => _goToStep(3), icon: const Icon(Icons.fact_check_outlined), label: const Text('Revisar todo')),
         ],
       ),
     );
 
     if (isMobile) return Column(children: [list, const SizedBox(height: 18), _profileForm(selected)]);
-
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [SizedBox(width: 350, child: list), const SizedBox(width: 18), Expanded(child: _profileForm(selected))]);
   }
 
@@ -708,12 +689,12 @@ class _SetupPageState extends State<SetupPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: card.isMetal ? const Color(0xFF111827) : Colors.white,
+        color: card.isMetal ? TapLoopColors.metal : Colors.white,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: card.isMetal ? const Color(0xFF111827) : TapLoopColors.line),
+        border: Border.all(color: card.isMetal ? TapLoopColors.metal : TapLoopColors.line),
       ),
       child: Text(
-        card.typeLabel,
+        card.shortTypeLabel,
         style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 12, color: card.isMetal ? Colors.white : TapLoopColors.text, fontWeight: FontWeight.w900),
       ),
     );
@@ -739,6 +720,7 @@ class _SetupPageState extends State<SetupPage> {
                       Text(shared ? 'Datos del perfil único' : card.label(selectedCardIndex), style: Theme.of(context).textTheme.titleLarge),
                       const SizedBox(height: 8),
                       Text(shared ? 'Estos datos se aplicarán a todas las tarjetas de la orden.' : card.typeDescription, style: Theme.of(context).textTheme.bodyMedium),
+                      if (!shared) ...[const SizedBox(height: 10), _cardTypeBadge(card)],
                     ],
                   ),
                 ),
@@ -751,7 +733,7 @@ class _SetupPageState extends State<SetupPage> {
               compact: true,
               avatar: true,
               title: 'Foto de perfil',
-              description: 'Opcional. Puede ser foto personal, retrato o imagen profesional.',
+              description: 'Se guardará en setup-profile y quedará relacionada a este perfil.',
               currentUrl: draft.profilePhotoUrl,
               onPicked: (asset) => _uploadPhoto(card, asset),
             ),
@@ -894,12 +876,10 @@ class _SetupPageState extends State<SetupPage> {
     return Wrap(
       spacing: 12,
       runSpacing: 12,
-      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (showBack)
-          OutlinedButton.icon(onPressed: saving ? null : onBack, icon: const Icon(Icons.arrow_back_rounded), label: const Text('Regresar')),
-        if (secondaryText != null)
-          OutlinedButton(onPressed: saving ? null : onSecondary, child: Text(secondaryText)),
+        if (showBack) OutlinedButton.icon(onPressed: saving ? null : onBack, icon: const Icon(Icons.arrow_back_rounded), label: const Text('Regresar')),
+        if (secondaryText != null) OutlinedButton(onPressed: saving ? null : onSecondary, child: Text(secondaryText)),
         ElevatedButton.icon(
           style: primaryOrange ? ElevatedButton.styleFrom(backgroundColor: TapLoopColors.brand, foregroundColor: Colors.white) : null,
           onPressed: onPrimary,

@@ -6,12 +6,10 @@ import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
   await Supabase.initialize(
     url: TapLoopSupabaseConfig.url,
     anonKey: TapLoopSupabaseConfig.anonKey,
   );
-
   runApp(const TapLoopSetupApp());
 }
 

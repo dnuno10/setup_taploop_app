@@ -31,10 +31,7 @@ class AppShell extends StatelessWidget {
                           fit: BoxFit.contain,
                           errorBuilder: (_, __, ___) => Text(
                             'TapLoop',
-                            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                                  color: TapLoopColors.brand,
-                                  fontWeight: FontWeight.w900,
-                                ),
+                            style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: TapLoopColors.brand, fontWeight: FontWeight.w900),
                           ),
                         ),
                         const Spacer(),
@@ -50,10 +47,7 @@ class AppShell extends StatelessWidget {
                               children: [
                                 const Icon(Icons.lock_outline, size: 16, color: TapLoopColors.muted),
                                 const SizedBox(width: 8),
-                                Text(
-                                  'Configuración segura',
-                                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w800, color: TapLoopColors.muted),
-                                ),
+                                Text('Configuración segura', style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w800, color: TapLoopColors.muted)),
                               ],
                             ),
                           ),
