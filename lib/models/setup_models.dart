@@ -27,6 +27,10 @@ class SetupOrder {
     this.companyName,
     this.companyLogoUrl,
     this.brandPrimaryColor,
+    this.proposalContactMethod,
+    this.proposalContactEmail,
+    this.proposalContactWhatsapp,
+    this.proposalNotes,
   });
 
   final String id;
@@ -44,6 +48,10 @@ class SetupOrder {
   final String? companyName;
   final String? companyLogoUrl;
   final String? brandPrimaryColor;
+  final String? proposalContactMethod;
+  final String? proposalContactEmail;
+  final String? proposalContactWhatsapp;
+  final String? proposalNotes;
   final List<SetupCard> cards;
 
   factory SetupOrder.fromRpc(Map<String, dynamic> json) {
@@ -64,7 +72,13 @@ class SetupOrder {
       companyName: _nullableString(json['company_name']),
       companyLogoUrl: _nullableString(json['company_logo_url']),
       brandPrimaryColor: _nullableString(json['brand_primary_color']),
-      cards: cardsJson.map((e) => SetupCard.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
+      proposalContactMethod: _nullableString(json['proposal_contact_method']),
+      proposalContactEmail: _nullableString(json['proposal_contact_email']),
+      proposalContactWhatsapp: _nullableString(json['proposal_contact_whatsapp']),
+      proposalNotes: _nullableString(json['proposal_notes']),
+      cards: cardsJson
+          .map((e) => SetupCard.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
     );
   }
 
@@ -72,7 +86,12 @@ class SetupOrder {
   int get pvcCount => cards.where((c) => c.isPvc).length;
   int get metalCount => cards.where((c) => c.isMetal).length;
   bool get hasMixedCards => pvcCount > 0 && metalCount > 0;
-  bool get isSubmitted => ['submitted', 'in_production', 'completed'].contains(status);
+  bool get isSubmitted => [
+        'submitted',
+        'pending_design_proposal',
+        'in_production',
+        'completed',
+      ].contains(status);
 }
 
 class SetupCard {
@@ -114,14 +133,6 @@ class SetupCard {
   bool get isPvc => !isMetal;
   String get typeLabel => isMetal ? 'Tarjeta metálica NFC' : 'Tarjeta PVC NFC';
   String get shortTypeLabel => isMetal ? 'Metálica NFC' : 'PVC NFC';
-  String get typeDescription => isMetal
-      ? 'Esta tarjeta es metálica. Revisa que los datos correspondan a quien usará esta pieza premium.'
-      : 'Esta tarjeta es PVC personalizada. Revisa que los datos correspondan a esta tarjeta.';
-
-  String label(int index) {
-    final number = cardNumber.trim().isEmpty ? '#${index + 1}' : cardNumber.trim();
-    return 'Tarjeta $number · $shortTypeLabel';
-  }
 }
 
 class SetupProfile {

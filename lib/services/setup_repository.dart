@@ -19,7 +19,7 @@ class SetupRepository {
     required String setupToken,
     required Uint8List bytes,
     required String fileName,
-  }) async {
+  }) {
     return _uploadImage(
       bucket: TapLoopSupabaseConfig.logoBucket,
       setupToken: setupToken,
@@ -34,7 +34,7 @@ class SetupRepository {
     required String profileId,
     required Uint8List bytes,
     required String fileName,
-  }) async {
+  }) {
     return _uploadImage(
       bucket: TapLoopSupabaseConfig.profileBucket,
       setupToken: setupToken,
@@ -100,8 +100,8 @@ class SetupRepository {
     String? companyName,
     String? logoUrl,
     String? brandPrimaryColor,
-  }) async {
-    await client.rpc('website_setup_save_company', params: {
+  }) {
+    return client.rpc('website_setup_save_company', params: {
       'p_setup_token': setupToken,
       'p_company_name': companyName,
       'p_company_logo_url': logoUrl,
@@ -113,15 +113,31 @@ class SetupRepository {
     required String setupToken,
     required String profileId,
     required Map<String, dynamic> payload,
-  }) async {
-    await client.rpc('website_setup_save_profile', params: {
+  }) {
+    return client.rpc('website_setup_save_profile', params: {
       'p_setup_token': setupToken,
       'p_profile_id': profileId,
       'p_profile_data': payload,
     });
   }
 
-  Future<void> submitOrder(String setupToken) async {
-    await client.rpc('website_setup_submit_order', params: {'p_setup_token': setupToken});
+  Future<void> saveProposalContact({
+    required String setupToken,
+    required String contactMethod,
+    String? contactEmail,
+    String? contactWhatsapp,
+    String? notes,
+  }) {
+    return client.rpc('website_setup_save_proposal_contact', params: {
+      'p_setup_token': setupToken,
+      'p_contact_method': contactMethod,
+      'p_contact_email': contactEmail,
+      'p_contact_whatsapp': contactWhatsapp,
+      'p_proposal_notes': notes,
+    });
+  }
+
+  Future<void> submitOrder(String setupToken) {
+    return client.rpc('website_setup_submit_order', params: {'p_setup_token': setupToken});
   }
 }

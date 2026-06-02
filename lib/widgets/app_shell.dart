@@ -13,39 +13,42 @@ class AppShell extends StatelessWidget {
         children: [
           Container(
             decoration: const BoxDecoration(
-                color: Colors.white,
-                border: Border(bottom: BorderSide(color: TapLoopColors.line))),
+              color: Colors.white,
+              border: Border(bottom: BorderSide(color: TapLoopColors.line)),
+            ),
             child: SafeArea(
               bottom: false,
               child: Padding(
                 padding: EdgeInsets.symmetric(
-                    horizontal: isMobile ? 18 : 28, vertical: 14),
+                  horizontal: isMobile ? 18 : 28,
+                  vertical: 14,
+                ),
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 980),
                     child: Row(
                       children: [
                         Image.asset(
-                          'assets/img/taploop_logo.jpg',
-                          height: isMobile ? 34 : 40,
+                          'assets/img/taploop_logo.png',
+                          height: isMobile ? 30 : 34,
                           fit: BoxFit.contain,
-                          errorBuilder: (_, __, ___) => Text('TapLoop',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .headlineMedium
-                                  ?.copyWith(
-                                      color: TapLoopColors.brand,
-                                      fontWeight: FontWeight.w900)),
+                          errorBuilder: (_, __, ___) => Text(
+                            'TapLoop',
+                            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                                  color: TapLoopColors.brand,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                          ),
                         ),
                         const Spacer(),
                         if (!isMobile)
-                          Text('Configuración segura',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodyMedium
-                                  ?.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                      color: TapLoopColors.muted)),
+                          Text(
+                            'Configuración segura',
+                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  color: TapLoopColors.muted,
+                                ),
+                          ),
                       ],
                     ),
                   ),

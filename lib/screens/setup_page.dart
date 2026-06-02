@@ -39,6 +39,7 @@ class _SetupPageState extends State<SetupPage> {
   final Map<String, ProfileDraft> drafts = {};
   final Map<String, GlobalKey<FormState>> formKeys = {};
   final GlobalKey<FormState> sharedFormKey = GlobalKey<FormState>();
+  final GlobalKey<FormState> contactFormKey = GlobalKey<FormState>();
 
   String? token;
   SetupOrder? order;
@@ -52,11 +53,16 @@ class _SetupPageState extends State<SetupPage> {
   String brandPrimaryColor = '#FF5A3D';
   bool useSameProfileForAllCards = false;
   int selectedCardIndex = 0;
+
+  String proposalContactMethod = 'whatsapp';
+  String proposalContactEmail = '';
+  String proposalContactWhatsapp = '';
+  String proposalNotes = '';
+
   OverlayEntry? _snackOverlay;
   Timer? _snackTimer;
 
-  List<String> get steps =>
-      const ['Marca', 'Uso', 'Datos', 'Revisión', 'Listo'];
+  List<String> get steps => const ['Marca', 'Uso', 'Datos', 'Contacto', 'Revisión', 'Listo'];
 
   @override
   void initState() {
@@ -89,12 +95,17 @@ class _SetupPageState extends State<SetupPage> {
         companyName = loaded.companyName ?? '';
         logoUrl = loaded.companyLogoUrl;
         brandPrimaryColor = loaded.brandPrimaryColor ?? '#FF5A3D';
+
+        proposalContactMethod = loaded.proposalContactMethod ?? 'whatsapp';
+        proposalContactEmail = loaded.proposalContactEmail ?? loaded.customerEmail ?? '';
+        proposalContactWhatsapp = loaded.proposalContactWhatsapp ?? loaded.customerPhone ?? '';
+        proposalNotes = loaded.proposalNotes ?? '';
+
         for (final card in loaded.cards) {
-          drafts[card.profile.id] =
-              ProfileDraft.fromProfile(card.profile, sourceCardId: card.id);
+          drafts[card.profile.id] = ProfileDraft.fromProfile(card.profile, sourceCardId: card.id);
           formKeys[card.profile.id] = GlobalKey<FormState>();
         }
-        if (loaded.isSubmitted) step = 4;
+        if (loaded.isSubmitted) step = 5;
         loading = false;
       });
     } catch (e) {
@@ -113,10 +124,15 @@ class _SetupPageState extends State<SetupPage> {
       companyName = loaded.companyName ?? companyName;
       logoUrl = loaded.companyLogoUrl ?? logoUrl;
       brandPrimaryColor = loaded.brandPrimaryColor ?? brandPrimaryColor;
+
+      proposalContactMethod = loaded.proposalContactMethod ?? proposalContactMethod;
+      proposalContactEmail = loaded.proposalContactEmail ?? proposalContactEmail;
+      proposalContactWhatsapp = loaded.proposalContactWhatsapp ?? proposalContactWhatsapp;
+      proposalNotes = loaded.proposalNotes ?? proposalNotes;
+
       for (final card in loaded.cards) {
         if (!preserveDrafts || !drafts.containsKey(card.profile.id)) {
-          drafts[card.profile.id] =
-              ProfileDraft.fromProfile(card.profile, sourceCardId: card.id);
+          drafts[card.profile.id] = ProfileDraft.fromProfile(card.profile, sourceCardId: card.id);
         }
         formKeys[card.profile.id] ??= GlobalKey<FormState>();
       }
@@ -131,9 +147,7 @@ class _SetupPageState extends State<SetupPage> {
         setupToken: token!,
         companyName: companyName.trim().isEmpty ? null : companyName.trim(),
         logoUrl: logoUrl,
-        brandPrimaryColor: brandPrimaryColor.trim().isEmpty
-            ? '#FF5A3D'
-            : brandPrimaryColor.trim(),
+        brandPrimaryColor: brandPrimaryColor.trim().isEmpty ? '#FF5A3D' : brandPrimaryColor.trim(),
       );
       await _refresh(preserveDrafts: true);
       if (moveNext) _goToStep(1);
@@ -149,8 +163,7 @@ class _SetupPageState extends State<SetupPage> {
     if (token == null) return;
     setState(() => saving = true);
     try {
-      final url = await repo.uploadLogo(
-          setupToken: token!, bytes: asset.bytes, fileName: asset.name);
+      final url = await repo.uploadLogo(setupToken: token!, bytes: asset.bytes, fileName: asset.name);
       setState(() => logoUrl = url);
       await repo.saveCompany(
         setupToken: token!,
@@ -197,8 +210,7 @@ class _SetupPageState extends State<SetupPage> {
     final draft = drafts[card.profile.id];
     if (draft == null) return;
 
-    final key =
-        useSameProfileForAllCards ? sharedFormKey : formKeys[card.profile.id];
+    final key = useSameProfileForAllCards ? sharedFormKey : formKeys[card.profile.id];
     if (key?.currentState?.validate() == false) return;
     key?.currentState?.save();
 
@@ -210,12 +222,12 @@ class _SetupPageState extends State<SetupPage> {
         await repo.saveProfile(
           setupToken: token!,
           profileId: draft.profileId,
-          payload: draft.toPayload(
-              logoUrl: logoUrl, primaryColor: brandPrimaryColor),
+          payload: draft.toPayload(logoUrl: logoUrl, primaryColor: brandPrimaryColor),
         );
       }
       await _refresh(preserveDrafts: true);
       _snack('Perfil guardado.');
+
       if (moveNext) {
         if (useSameProfileForAllCards) {
           _goToStep(3);
@@ -245,23 +257,51 @@ class _SetupPageState extends State<SetupPage> {
       await repo.saveProfile(
         setupToken: token!,
         profileId: target.profileId,
-        payload:
-            target.toPayload(logoUrl: logoUrl, primaryColor: brandPrimaryColor),
+        payload: target.toPayload(logoUrl: logoUrl, primaryColor: brandPrimaryColor),
       );
+    }
+  }
+
+  Future<void> _saveContact({bool moveNext = true}) async {
+    if (token == null) return;
+    if (contactFormKey.currentState?.validate() == false) return;
+    contactFormKey.currentState?.save();
+
+    setState(() => saving = true);
+    try {
+      await repo.saveProposalContact(
+        setupToken: token!,
+        contactMethod: proposalContactMethod,
+        contactEmail: proposalContactEmail.trim().isEmpty ? null : proposalContactEmail.trim(),
+        contactWhatsapp: proposalContactWhatsapp.trim().isEmpty ? null : proposalContactWhatsapp.trim(),
+        notes: proposalNotes.trim().isEmpty ? null : proposalNotes.trim(),
+      );
+      await _refresh(preserveDrafts: true);
+      if (moveNext) _goToStep(4);
+      _snack('Contacto guardado.');
+    } catch (e) {
+      _snack('No se pudo guardar el contacto. ${_cleanError(e)}', danger: true);
+    } finally {
+      if (mounted) setState(() => saving = false);
     }
   }
 
   Future<void> _submit() async {
     if (order == null || token == null) return;
+
     final missing = _missingProfiles();
     if (missing.isNotEmpty) {
       _snack('Falta el nombre en ${missing.length} perfil(es).', danger: true);
       setState(() {
         step = 2;
-        selectedCardIndex = order!.cards
-            .indexWhere((c) => c.profile.id == missing.first.profile.id)
-            .clamp(0, order!.cards.length - 1);
+        selectedCardIndex = order!.cards.indexWhere((c) => c.profile.id == missing.first.profile.id).clamp(0, order!.cards.length - 1);
       });
+      return;
+    }
+
+    if (!_hasValidContact()) {
+      _snack('Falta indicar por dónde te contactamos.', danger: true);
+      _goToStep(3);
       return;
     }
 
@@ -275,19 +315,30 @@ class _SetupPageState extends State<SetupPage> {
         await repo.saveProfile(
           setupToken: token!,
           profileId: draft.profileId,
-          payload: draft.toPayload(
-              logoUrl: logoUrl, primaryColor: brandPrimaryColor),
+          payload: draft.toPayload(logoUrl: logoUrl, primaryColor: brandPrimaryColor),
         );
       }
+      await repo.saveProposalContact(
+        setupToken: token!,
+        contactMethod: proposalContactMethod,
+        contactEmail: proposalContactEmail.trim().isEmpty ? null : proposalContactEmail.trim(),
+        contactWhatsapp: proposalContactWhatsapp.trim().isEmpty ? null : proposalContactWhatsapp.trim(),
+        notes: proposalNotes.trim().isEmpty ? null : proposalNotes.trim(),
+      );
       await repo.submitOrder(token!);
       await _refresh();
-      _goToStep(4);
-      _snack('Datos enviados a producción.');
+      _goToStep(5);
+      _snack('Datos enviados para propuesta.');
     } catch (e) {
-      _snack('No se pudo enviar a producción. ${_cleanError(e)}', danger: true);
+      _snack('No se pudo enviar. ${_cleanError(e)}', danger: true);
     } finally {
       if (mounted) setState(() => saving = false);
     }
+  }
+
+  bool _hasValidContact() {
+    if (proposalContactMethod == 'whatsapp') return proposalContactWhatsapp.trim().isNotEmpty;
+    return proposalContactEmail.trim().isNotEmpty;
   }
 
   List<SetupCard> _missingProfiles() => (order?.cards ?? [])
@@ -316,26 +367,19 @@ class _SetupPageState extends State<SetupPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.check_circle_outline_rounded,
-                    color: TapLoopColors.brand, size: 40),
+                const Icon(Icons.palette_outlined, color: TapLoopColors.brand, size: 40),
                 const SizedBox(height: 14),
-                Text('¿Iniciar producción?',
-                    style: Theme.of(context).textTheme.headlineMedium),
+                Text('¿Enviar datos para propuesta?', style: Theme.of(context).textTheme.headlineMedium),
                 const SizedBox(height: 8),
-                Text('Revisaremos tus datos y prepararemos tus tarjetas.',
-                    style: Theme.of(context).textTheme.bodyLarge),
+                Text('Te contactaremos para mostrarte la propuesta visual antes de continuar.', style: Theme.of(context).textTheme.bodyLarge),
                 const SizedBox(height: 22),
                 Row(
                   children: [
-                    Expanded(
-                        child: OutlinedButton(
-                            onPressed: () => Navigator.of(context).pop(false),
-                            child: const Text('Editar'))),
+                    Expanded(child: OutlinedButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Editar'))),
                     const SizedBox(width: 12),
                     Expanded(
                       child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                            backgroundColor: TapLoopColors.brand),
+                        style: ElevatedButton.styleFrom(backgroundColor: TapLoopColors.brand),
                         onPressed: () => Navigator.of(context).pop(true),
                         child: const Text('Confirmar'),
                       ),
@@ -350,7 +394,7 @@ class _SetupPageState extends State<SetupPage> {
     );
   }
 
-  void _goToStep(int value) => setState(() => step = value.clamp(0, 4));
+  void _goToStep(int value) => setState(() => step = value.clamp(0, 5));
 
   void _snack(String message, {bool danger = false}) {
     final overlay = Overlay.of(context);
@@ -401,41 +445,20 @@ class _SetupPageState extends State<SetupPage> {
       builder: (context) => AlertDialog(
         title: const Text('Color principal'),
         content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ColorPicker(
-                pickerColor: selected,
-                onColorChanged: (value) => selected = value,
-                enableAlpha: false,
-                hexInputBar: true,
-                displayThumbColor: true,
-                portraitOnly: true,
-                labelTypes: const [],
-                pickerAreaBorderRadius:
-                    const BorderRadius.all(Radius.circular(18)),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Hexadecimal: ${_colorToHex(selected)}',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: TapLoopColors.text,
-                      fontWeight: FontWeight.w900,
-                    ),
-              ),
-            ],
+          child: ColorPicker(
+            pickerColor: selected,
+            onColorChanged: (value) => selected = value,
+            enableAlpha: false,
+            hexInputBar: true,
+            displayThumbColor: true,
+            portraitOnly: true,
+            labelTypes: const [],
+            pickerAreaBorderRadius: const BorderRadius.all(Radius.circular(18)),
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(context).pop(selected),
-            child: const Text('Usar color'),
-          ),
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar')),
+          ElevatedButton(onPressed: () => Navigator.of(context).pop(selected), child: const Text('Usar color')),
         ],
       ),
     );
@@ -462,8 +485,7 @@ class _SetupPageState extends State<SetupPage> {
   Widget build(BuildContext context) {
     return AppShell(
       child: loading
-          ? const Center(
-              child: CircularProgressIndicator(color: TapLoopColors.brand))
+          ? const Center(child: CircularProgressIndicator(color: TapLoopColors.brand))
           : error != null
               ? _ErrorState(message: error!)
               : _content(context),
@@ -476,8 +498,7 @@ class _SetupPageState extends State<SetupPage> {
     final isMobile = width < 820;
 
     return SingleChildScrollView(
-      padding: EdgeInsets.symmetric(
-          horizontal: isMobile ? 18 : 32, vertical: isMobile ? 24 : 38),
+      padding: EdgeInsets.symmetric(horizontal: isMobile ? 18 : 32, vertical: isMobile ? 24 : 38),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 980),
@@ -486,18 +507,16 @@ class _SetupPageState extends State<SetupPage> {
             children: [
               _hero(o),
               const SizedBox(height: 26),
-              StepIndicator(
-                  currentStep: step,
-                  steps: steps,
-                  onStepTap: (i) => _goToStep(i)),
+              StepIndicator(currentStep: step, steps: steps, onStepTap: (i) => _goToStep(i)),
               const SizedBox(height: 24),
               if (o.isSubmitted) _SubmittedBanner(order: o),
               if (!o.isSubmitted) ...[
                 if (step == 0) _brandStep(),
                 if (step == 1) _usageStep(),
                 if (step == 2) _profilesStep(isMobile),
-                if (step == 3) _reviewStep(),
-                if (step == 4) _doneStep(),
+                if (step == 3) _contactStep(),
+                if (step == 4) _reviewStep(),
+                if (step == 5) _doneStep(),
               ] else
                 _doneStep(),
               const SizedBox(height: 24),
@@ -517,12 +536,12 @@ class _SetupPageState extends State<SetupPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Configura tus tarjetas',
-                  style: Theme.of(context).textTheme.headlineLarge),
+              Text('Configura tus tarjetas', style: Theme.of(context).textTheme.headlineLarge),
               const SizedBox(height: 10),
               Text(
-                  'Orden ${o.orderNumber}. Completa logo y datos para iniciar producción.',
-                  style: Theme.of(context).textTheme.bodyLarge),
+                'Orden ${o.orderNumber}. Completa tus datos para preparar tu propuesta.',
+                style: Theme.of(context).textTheme.bodyLarge,
+              ),
             ],
           ),
         ),
@@ -540,14 +559,17 @@ class _SetupPageState extends State<SetupPage> {
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: TapLoopColors.brand.withValues(alpha: 0.22)),
       ),
-      child: Text(text,
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: TapLoopColors.brand, fontWeight: FontWeight.w900)),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: TapLoopColors.brand,
+              fontWeight: FontWeight.w900,
+            ),
+      ),
     );
   }
 
-  int _completedDrafts() =>
-      drafts.values.where((d) => d.hasRequiredName).length;
+  int _completedDrafts() => drafts.values.where((d) => d.hasRequiredName).length;
 
   Widget _brandStep() {
     return _plainSection(
@@ -598,19 +620,19 @@ class _SetupPageState extends State<SetupPage> {
                           ),
                     ),
                   ),
-                  const Icon(Icons.colorize_rounded,
-                      color: TapLoopColors.muted),
+                  const Icon(Icons.colorize_rounded, color: TapLoopColors.muted),
                 ],
               ),
             ),
           ),
           const SizedBox(height: 24),
           _footerNav(
-              showBack: false,
-              primaryText: 'Continuar',
-              onPrimary: saving ? null : _saveCompany,
-              secondaryText: 'Guardar',
-              onSecondary: saving ? null : () => _saveCompany(moveNext: false)),
+            showBack: false,
+            primaryText: 'Continuar',
+            onPrimary: saving ? null : _saveCompany,
+            secondaryText: 'Guardar',
+            onSecondary: saving ? null : () => _saveCompany(moveNext: false),
+          ),
         ],
       ),
     );
@@ -624,23 +646,12 @@ class _SetupPageState extends State<SetupPage> {
       child: Column(
         children: [
           isMobile
-              ? Column(children: [
-                  _usageOption(true),
-                  const SizedBox(height: 12),
-                  _usageOption(false)
-                ])
-              : Row(children: [
-                  Expanded(child: _usageOption(true)),
-                  const SizedBox(width: 14),
-                  Expanded(child: _usageOption(false))
-                ]),
+              ? Column(children: [_usageOption(true), const SizedBox(height: 12), _usageOption(false)])
+              : Row(children: [Expanded(child: _usageOption(true)), const SizedBox(width: 14), Expanded(child: _usageOption(false))]),
           const SizedBox(height: 22),
           _simpleOrderSummary(),
           const SizedBox(height: 24),
-          _footerNav(
-              primaryText: 'Continuar',
-              onPrimary: () => _goToStep(2),
-              onBack: () => _goToStep(0)),
+          _footerNav(primaryText: 'Continuar', onPrimary: () => _goToStep(2), onBack: () => _goToStep(0)),
         ],
       ),
     );
@@ -656,25 +667,20 @@ class _SetupPageState extends State<SetupPage> {
         child: Row(
           children: [
             Icon(
-                selected
-                    ? Icons.check_circle
-                    : (sameForAll
-                        ? Icons.copy_all_rounded
-                        : Icons.badge_outlined),
-                color: selected ? TapLoopColors.brand : TapLoopColors.ink),
+              selected ? Icons.check_circle : (sameForAll ? Icons.copy_all_rounded : Icons.badge_outlined),
+              color: selected ? TapLoopColors.brand : TapLoopColors.ink,
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(sameForAll ? 'Mismo perfil' : 'Perfil por tarjeta',
-                      style: Theme.of(context).textTheme.titleMedium),
+                  Text(sameForAll ? 'Mismo perfil' : 'Perfil por tarjeta', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 4),
                   Text(
-                      sameForAll
-                          ? 'Una persona, varias tarjetas.'
-                          : 'Equipo o datos distintos.',
-                      style: Theme.of(context).textTheme.bodyMedium),
+                    sameForAll ? 'Una persona, varias tarjetas.' : 'Equipo o datos distintos.',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
                 ],
               ),
             ),
@@ -691,8 +697,7 @@ class _SetupPageState extends State<SetupPage> {
       runSpacing: 10,
       children: [
         _typePill('PVC NFC', o.pvcCount, Icons.credit_card_rounded),
-        _typePill(
-            'Metálicas NFC', o.metalCount, Icons.workspace_premium_rounded),
+        _typePill('Metálicas NFC', o.metalCount, Icons.workspace_premium_rounded),
       ],
     );
   }
@@ -700,16 +705,13 @@ class _SetupPageState extends State<SetupPage> {
   Widget _typePill(String label, int count, IconData icon) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-          color: TapLoopColors.soft, borderRadius: BorderRadius.circular(999)),
+      decoration: BoxDecoration(color: TapLoopColors.soft, borderRadius: BorderRadius.circular(999)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 18, color: TapLoopColors.brand),
           const SizedBox(width: 8),
-          Text('$label: $count',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: TapLoopColors.text, fontWeight: FontWeight.w900)),
+          Text('$label: $count', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: TapLoopColors.text, fontWeight: FontWeight.w900)),
         ],
       ),
     );
@@ -738,26 +740,20 @@ class _SetupPageState extends State<SetupPage> {
           : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               SizedBox(width: 310, child: selector),
               const SizedBox(width: 22),
-              Expanded(child: form)
+              Expanded(child: form),
             ]),
     );
   }
 
   Widget _cardList(List<SetupCard> cards) {
-    return Column(
-      children: [
-        for (var i = 0; i < cards.length; i++) _cardSelector(cards[i], i),
-      ],
-    );
+    return Column(children: [for (var i = 0; i < cards.length; i++) _cardSelector(cards[i], i)]);
   }
 
   Widget _cardSelector(SetupCard card, int index) {
     final d = drafts[card.profile.id];
     final complete = d?.hasRequiredName == true;
     final selected = index == selectedCardIndex;
-    final displayName = d?.displayName.isNotEmpty == true
-        ? d!.displayName
-        : 'Tarjeta ${index + 1}';
+    final displayName = d?.displayName.isNotEmpty == true ? d!.displayName : 'Tarjeta ${index + 1}';
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -769,25 +765,17 @@ class _SetupPageState extends State<SetupPage> {
           decoration: BoxDecoration(
             color: selected ? TapLoopColors.softOrange : TapLoopColors.soft,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-                color: selected
-                    ? TapLoopColors.brand.withValues(alpha: 0.35)
-                    : Colors.transparent),
+            border: Border.all(color: selected ? TapLoopColors.brand.withValues(alpha: 0.35) : Colors.transparent),
           ),
           child: Row(
             children: [
-              Icon(complete ? Icons.check_circle : Icons.circle_outlined,
-                  color: complete ? TapLoopColors.success : TapLoopColors.muted,
-                  size: 20),
+              Icon(complete ? Icons.check_circle : Icons.circle_outlined, color: complete ? TapLoopColors.success : TapLoopColors.muted, size: 20),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(displayName,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w900,
-                            color: TapLoopColors.text)),
+                    Text(displayName, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w900, color: TapLoopColors.text)),
                     const SizedBox(height: 4),
                     _cardTypeBadge(card),
                   ],
@@ -823,12 +811,7 @@ class _SetupPageState extends State<SetupPage> {
           if (!shared) ...[
             Row(
               children: [
-                Expanded(
-                    child: Text(
-                        card.isMetal
-                            ? 'Tarjeta metálica NFC'
-                            : 'Tarjeta PVC NFC',
-                        style: Theme.of(context).textTheme.titleLarge)),
+                Expanded(child: Text(card.isMetal ? 'Tarjeta metálica NFC' : 'Tarjeta PVC NFC', style: Theme.of(context).textTheme.titleLarge)),
                 _StatusPill(complete: draft.hasRequiredName),
               ],
             ),
@@ -845,43 +828,27 @@ class _SetupPageState extends State<SetupPage> {
           const SizedBox(height: 18),
           LayoutBuilder(builder: (context, constraints) {
             final two = constraints.maxWidth > 720;
-            final fieldWidth =
-                two ? (constraints.maxWidth - 14) / 2 : constraints.maxWidth;
+            final fieldWidth = two ? (constraints.maxWidth - 14) / 2 : constraints.maxWidth;
             return Wrap(
               spacing: 14,
               runSpacing: 14,
               children: [
-                _field('Nombre *', draft.firstName, (v) => draft.firstName = v,
-                    required: true, width: fieldWidth),
-                _field('Apellido', draft.lastName, (v) => draft.lastName = v,
-                    width: fieldWidth),
-                _field('Puesto', draft.position, (v) => draft.position = v,
-                    width: fieldWidth),
-                _field(
-                    'Empresa',
-                    draft.company.isEmpty ? companyName : draft.company,
-                    (v) => draft.company = v,
-                    width: fieldWidth),
-                _field('Correo', draft.email, (v) => draft.email = v,
-                    width: fieldWidth),
-                _field('WhatsApp', draft.phone, (v) => draft.phone = v,
-                    width: fieldWidth),
-                _field('Sitio web', draft.website, (v) => draft.website = v,
-                    width: fieldWidth),
-                _field(
-                    'LinkedIn', draft.linkedinUrl, (v) => draft.linkedinUrl = v,
-                    width: fieldWidth),
-                _field('Instagram', draft.instagramUrl,
-                    (v) => draft.instagramUrl = v,
-                    width: fieldWidth),
-                _field('Notas', draft.notes, (v) => draft.notes = v,
-                    width: constraints.maxWidth, maxLines: 3),
+                _field('Nombre *', draft.firstName, (v) => draft.firstName = v, required: true, width: fieldWidth),
+                _field('Apellido', draft.lastName, (v) => draft.lastName = v, width: fieldWidth),
+                _field('Puesto', draft.position, (v) => draft.position = v, width: fieldWidth),
+                _field('Empresa', draft.company.isEmpty ? companyName : draft.company, (v) => draft.company = v, width: fieldWidth),
+                _field('Correo', draft.email, (v) => draft.email = v, width: fieldWidth),
+                _field('WhatsApp', draft.phone, (v) => draft.phone = v, width: fieldWidth),
+                _field('Sitio web', draft.website, (v) => draft.website = v, width: fieldWidth),
+                _field('LinkedIn', draft.linkedinUrl, (v) => draft.linkedinUrl = v, width: fieldWidth),
+                _field('Instagram', draft.instagramUrl, (v) => draft.instagramUrl = v, width: fieldWidth),
+                _field('Notas', draft.notes, (v) => draft.notes = v, width: constraints.maxWidth, maxLines: 3),
               ],
             );
           }),
           const SizedBox(height: 24),
           _footerNav(
-            primaryText: shared ? 'Guardar y revisar' : 'Guardar y continuar',
+            primaryText: shared ? 'Guardar y continuar' : 'Guardar y continuar',
             onPrimary: saving ? null : () => _saveProfile(card, moveNext: true),
             secondaryText: 'Guardar',
             onSecondary: saving ? null : () => _saveProfile(card),
@@ -892,21 +859,105 @@ class _SetupPageState extends State<SetupPage> {
     );
   }
 
-  Widget _field(String label, String initial, ValueChanged<String> onChanged,
-      {bool required = false, double? width, int maxLines = 1}) {
-    return SizedBox(
-      width: width,
-      child: TextFormField(
-        initialValue: initial,
-        maxLines: maxLines,
-        decoration: InputDecoration(labelText: label),
-        validator: required
-            ? (v) => (v == null || v.trim().isEmpty)
-                ? 'El nombre es obligatorio.'
-                : null
-            : null,
-        onChanged: onChanged,
-        onSaved: (v) => onChanged(v ?? ''),
+  Widget _contactStep() {
+    return _plainSection(
+      title: 'Contacto',
+      subtitle: 'Te enviaremos la propuesta visual antes de continuar.',
+      child: Form(
+        key: contactFormKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            LayoutBuilder(builder: (context, constraints) {
+              final isMobile = constraints.maxWidth < 720;
+              final whatsapp = _contactOption(
+                method: 'whatsapp',
+                icon: Icons.chat_bubble_outline_rounded,
+                title: 'WhatsApp',
+                subtitle: 'Más rápido para revisar ajustes.',
+              );
+              final email = _contactOption(
+                method: 'email',
+                icon: Icons.mail_outline_rounded,
+                title: 'Correo',
+                subtitle: 'Ideal si prefieres tener todo por escrito.',
+              );
+              return isMobile
+                  ? Column(children: [whatsapp, const SizedBox(height: 12), email])
+                  : Row(children: [Expanded(child: whatsapp), const SizedBox(width: 14), Expanded(child: email)]);
+            }),
+            const SizedBox(height: 18),
+            if (proposalContactMethod == 'whatsapp')
+              TextFormField(
+                initialValue: proposalContactWhatsapp,
+                decoration: const InputDecoration(labelText: 'Número de WhatsApp'),
+                keyboardType: TextInputType.phone,
+                validator: (v) => (v == null || v.trim().isEmpty) ? 'Agrega el WhatsApp para contactarte.' : null,
+                onChanged: (v) => proposalContactWhatsapp = v,
+                onSaved: (v) => proposalContactWhatsapp = v ?? '',
+              )
+            else
+              TextFormField(
+                initialValue: proposalContactEmail,
+                decoration: const InputDecoration(labelText: 'Correo para recibir propuesta'),
+                keyboardType: TextInputType.emailAddress,
+                validator: (v) => (v == null || v.trim().isEmpty) ? 'Agrega el correo para contactarte.' : null,
+                onChanged: (v) => proposalContactEmail = v,
+                onSaved: (v) => proposalContactEmail = v ?? '',
+              ),
+            const SizedBox(height: 14),
+            TextFormField(
+              initialValue: proposalNotes,
+              decoration: const InputDecoration(
+                labelText: 'Comentarios para propuesta',
+                hintText: 'Ej. diseño minimalista, usar mi logo en negro, colores de marca...',
+              ),
+              maxLines: 3,
+              onChanged: (v) => proposalNotes = v,
+              onSaved: (v) => proposalNotes = v ?? '',
+            ),
+            const SizedBox(height: 24),
+            _footerNav(
+              primaryText: 'Continuar',
+              onPrimary: saving ? null : _saveContact,
+              secondaryText: 'Guardar',
+              onSecondary: saving ? null : () => _saveContact(moveNext: false),
+              onBack: () => _goToStep(2),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _contactOption({
+    required String method,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+  }) {
+    final selected = proposalContactMethod == method;
+    return InkWell(
+      onTap: () => setState(() => proposalContactMethod = method),
+      borderRadius: BorderRadius.circular(18),
+      child: TapCard(
+        selected: selected,
+        child: Row(
+          children: [
+            Icon(selected ? Icons.check_circle : icon, color: selected ? TapLoopColors.brand : TapLoopColors.ink),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 4),
+                  Text(subtitle, style: Theme.of(context).textTheme.bodyMedium),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -916,27 +967,61 @@ class _SetupPageState extends State<SetupPage> {
     final missing = _missingProfiles();
     return _plainSection(
       title: 'Revisión',
-      subtitle: 'Confirma que cada tarjeta tenga los datos correctos.',
+      subtitle: 'Confirma tus datos antes de enviarlos.',
       child: Column(
         children: [
           for (var i = 0; i < cards.length; i++) _reviewRow(cards[i], i),
+          const SizedBox(height: 10),
+          _reviewContactRow(),
           if (missing.isNotEmpty) ...[
             const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerLeft,
-              child: Text('Faltan ${missing.length} perfil(es) con nombre.',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: TapLoopColors.danger,
-                      fontWeight: FontWeight.w900)),
+              child: Text(
+                'Faltan ${missing.length} perfil(es) con nombre.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: TapLoopColors.danger, fontWeight: FontWeight.w900),
+              ),
             ),
           ],
           const SizedBox(height: 24),
           _footerNav(
-              primaryText: 'Enviar a producción',
-              primaryIcon: Icons.send_rounded,
-              primaryOrange: true,
-              onPrimary: saving ? null : _submit,
-              onBack: () => _goToStep(2)),
+            primaryText: 'Enviar datos para propuesta',
+            primaryIcon: Icons.palette_outlined,
+            primaryOrange: true,
+            onPrimary: saving ? null : _submit,
+            onBack: () => _goToStep(3),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _reviewContactRow() {
+    final value = proposalContactMethod == 'whatsapp'
+        ? proposalContactWhatsapp
+        : proposalContactEmail;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(color: TapLoopColors.softOrange, borderRadius: BorderRadius.circular(14)),
+      child: Row(
+        children: [
+          const Icon(Icons.contact_mail_outlined, color: TapLoopColors.brand, size: 20),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              proposalContactMethod == 'whatsapp' ? 'Contacto por WhatsApp' : 'Contacto por correo',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: TapLoopColors.text, fontWeight: FontWeight.w900),
+            ),
+          ),
+          Flexible(
+            child: Text(
+              value.trim().isEmpty ? 'Pendiente' : value,
+              textAlign: TextAlign.right,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: TapLoopColors.muted, fontWeight: FontWeight.w800),
+            ),
+          ),
         ],
       ),
     );
@@ -949,19 +1034,17 @@ class _SetupPageState extends State<SetupPage> {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-          color: TapLoopColors.soft, borderRadius: BorderRadius.circular(14)),
+      decoration: BoxDecoration(color: TapLoopColors.soft, borderRadius: BorderRadius.circular(14)),
       child: Row(
         children: [
-          Icon(ok ? Icons.check_circle : Icons.error_outline,
-              color: ok ? TapLoopColors.success : TapLoopColors.danger,
-              size: 20),
+          Icon(ok ? Icons.check_circle : Icons.error_outline, color: ok ? TapLoopColors.success : TapLoopColors.danger, size: 20),
           const SizedBox(width: 12),
           Expanded(
-              child: Text(
-                  name.isEmpty ? 'Tarjeta ${index + 1} sin nombre' : name,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: TapLoopColors.text, fontWeight: FontWeight.w900))),
+            child: Text(
+              name.isEmpty ? 'Tarjeta ${index + 1} sin nombre' : name,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: TapLoopColors.text, fontWeight: FontWeight.w900),
+            ),
+          ),
           _cardTypeBadge(card),
         ],
       ),
@@ -971,16 +1054,12 @@ class _SetupPageState extends State<SetupPage> {
   Widget _doneStep() {
     return _plainSection(
       title: 'Listo',
-      subtitle: 'Recibimos tus datos para iniciar producción.',
-      child: const Icon(Icons.check_circle,
-          color: TapLoopColors.success, size: 44),
+      subtitle: 'Recibimos tus datos. Te contactaremos con la propuesta visual.',
+      child: const Icon(Icons.check_circle, color: TapLoopColors.success, size: 44),
     );
   }
 
-  Widget _plainSection(
-      {required String title,
-      required String subtitle,
-      required Widget child}) {
+  Widget _plainSection({required String title, required String subtitle, required Widget child}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1011,26 +1090,19 @@ class _SetupPageState extends State<SetupPage> {
       children: [
         if (showBack)
           OutlinedButton.icon(
-              onPressed: saving ? null : onBack,
-              icon: const Icon(Icons.arrow_back_rounded),
-              label: const Text('Regresar')),
+            onPressed: saving ? null : onBack,
+            icon: const Icon(Icons.arrow_back_rounded),
+            label: const Text('Regresar'),
+          ),
         if (secondaryText != null)
-          OutlinedButton(
-              onPressed: saving ? null : onSecondary,
-              child: Text(secondaryText)),
+          OutlinedButton(onPressed: saving ? null : onSecondary, child: Text(secondaryText)),
         ElevatedButton.icon(
           style: primaryOrange
-              ? ElevatedButton.styleFrom(
-                  backgroundColor: TapLoopColors.brand,
-                  foregroundColor: Colors.white)
+              ? ElevatedButton.styleFrom(backgroundColor: TapLoopColors.brand, foregroundColor: Colors.white)
               : null,
           onPressed: onPrimary,
           icon: saving
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                      strokeWidth: 2, color: Colors.white))
+              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
               : Icon(primaryIcon),
           label: Text(primaryText),
         ),
@@ -1070,6 +1142,20 @@ class _SetupPageState extends State<SetupPage> {
       ),
     );
   }
+
+  Widget _field(String label, String initial, ValueChanged<String> onChanged, {bool required = false, double? width, int maxLines = 1}) {
+    return SizedBox(
+      width: width,
+      child: TextFormField(
+        initialValue: initial,
+        maxLines: maxLines,
+        decoration: InputDecoration(labelText: label),
+        validator: required ? (v) => (v == null || v.trim().isEmpty) ? 'El nombre es obligatorio.' : null : null,
+        onChanged: onChanged,
+        onSaved: (v) => onChanged(v ?? ''),
+      ),
+    );
+  }
 }
 
 class _StatusPill extends StatelessWidget {
@@ -1081,8 +1167,9 @@ class _StatusPill extends StatelessWidget {
     return Text(
       complete ? 'Listo' : 'Pendiente',
       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-          color: complete ? TapLoopColors.success : TapLoopColors.muted,
-          fontWeight: FontWeight.w900),
+            color: complete ? TapLoopColors.success : TapLoopColors.muted,
+            fontWeight: FontWeight.w900,
+          ),
     );
   }
 }
@@ -1100,9 +1187,14 @@ class _SubmittedBanner extends StatelessWidget {
           const Icon(Icons.check_circle, color: TapLoopColors.success),
           const SizedBox(width: 12),
           Expanded(
-              child: Text('Esta orden ya fue enviada a producción.',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: TapLoopColors.text, fontWeight: FontWeight.w900))),
+            child: Text(
+              'Esta orden ya fue enviada para propuesta visual.',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: TapLoopColors.text,
+                    fontWeight: FontWeight.w900,
+                  ),
+            ),
+          ),
         ],
       ),
     );
@@ -1124,23 +1216,17 @@ class _ErrorState extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.link_off_rounded,
-                    size: 42, color: TapLoopColors.danger),
+                const Icon(Icons.link_off_rounded, size: 42, color: TapLoopColors.danger),
                 const SizedBox(height: 14),
-                Text('No pudimos abrir esta configuración',
-                    style: Theme.of(context).textTheme.headlineMedium,
-                    textAlign: TextAlign.center),
+                Text('No pudimos abrir esta configuración', style: Theme.of(context).textTheme.headlineMedium, textAlign: TextAlign.center),
                 const SizedBox(height: 8),
-                Text(message,
-                    style: Theme.of(context).textTheme.bodyLarge,
-                    textAlign: TextAlign.center),
+                Text(message, style: Theme.of(context).textTheme.bodyLarge, textAlign: TextAlign.center),
                 const SizedBox(height: 16),
                 InkWell(
                   onTap: () => _launchSupportEmail(),
                   borderRadius: BorderRadius.circular(8),
                   child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                     child: Text(
                       _supportEmail,
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -1160,11 +1246,7 @@ class _ErrorState extends StatelessWidget {
 }
 
 class _TopRightSnackBar extends StatefulWidget {
-  const _TopRightSnackBar({
-    required this.message,
-    required this.backgroundColor,
-  });
-
+  const _TopRightSnackBar({required this.message, required this.backgroundColor});
   final String message;
   final Color backgroundColor;
 
@@ -1172,12 +1254,8 @@ class _TopRightSnackBar extends StatefulWidget {
   State<_TopRightSnackBar> createState() => _TopRightSnackBarState();
 }
 
-class _TopRightSnackBarState extends State<_TopRightSnackBar>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 220),
-  )..forward();
+class _TopRightSnackBarState extends State<_TopRightSnackBar> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 220))..forward();
 
   @override
   void dispose() {
@@ -1197,23 +1275,17 @@ class _TopRightSnackBarState extends State<_TopRightSnackBar>
           child: Padding(
             padding: const EdgeInsets.only(top: 16, left: 16, right: 16),
             child: ConstrainedBox(
-              constraints:
-                  BoxConstraints(maxWidth: isMobile ? width - 32 : 360),
+              constraints: BoxConstraints(maxWidth: isMobile ? width - 32 : 360),
               child: FadeTransition(
-                opacity:
-                    CurvedAnimation(parent: _controller, curve: Curves.easeOut),
+                opacity: CurvedAnimation(parent: _controller, curve: Curves.easeOut),
                 child: SlideTransition(
-                  position: Tween<Offset>(
-                    begin: const Offset(0.08, -0.12),
-                    end: Offset.zero,
-                  ).animate(CurvedAnimation(
-                      parent: _controller, curve: Curves.easeOutCubic)),
+                  position: Tween<Offset>(begin: const Offset(0.08, -0.12), end: Offset.zero)
+                      .animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic)),
                   child: Material(
                     color: Colors.transparent,
                     child: Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 14),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                       decoration: BoxDecoration(
                         color: widget.backgroundColor,
                         borderRadius: BorderRadius.circular(16),
