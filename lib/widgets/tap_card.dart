@@ -5,7 +5,7 @@ class TapCard extends StatelessWidget {
   const TapCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(24),
+    this.padding = const EdgeInsets.all(22),
     this.selected = false,
     this.highlight = false,
   });
@@ -17,14 +17,16 @@ class TapCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected || highlight ? TapLoopColors.softOrange : Colors.white;
-    final borderColor = selected ? TapLoopColors.ink : (highlight ? TapLoopColors.brand.withOpacity(.28) : TapLoopColors.line);
     return Container(
+      width: double.infinity,
       padding: padding,
       decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: borderColor, width: selected ? 1.6 : 1),
+        color: selected || highlight ? TapLoopColors.softOrange : Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: selected ? TapLoopColors.brand.withOpacity(.42) : TapLoopColors.line,
+          width: selected ? 1.4 : 1,
+        ),
       ),
       child: child,
     );
