@@ -25,7 +25,8 @@ class SetupRepository {
     final ext = path.extension(fileName).toLowerCase().replaceAll('.', '');
     final safeExt = ext.isEmpty ? 'png' : ext;
     final safeType = type.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '-');
-    final objectPath = '$setupToken/$safeType-${DateTime.now().millisecondsSinceEpoch}.$safeExt';
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    final objectPath = '$setupToken/$safeType-$timestamp.$safeExt';
     final contentType = lookupMimeType(fileName, headerBytes: bytes) ?? 'application/octet-stream';
 
     await client.storage.from('setup-assets').uploadBinary(

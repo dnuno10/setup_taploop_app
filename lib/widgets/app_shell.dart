@@ -7,6 +7,7 @@ class AppShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isMobile = MediaQuery.of(context).size.width < 700;
     return Scaffold(
       body: Column(
         children: [
@@ -18,54 +19,44 @@ class AppShell extends StatelessWidget {
             child: SafeArea(
               bottom: false,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                padding: EdgeInsets.symmetric(horizontal: isMobile ? 16 : 24, vertical: 14),
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 1180),
                     child: Row(
                       children: [
-                        Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: TapLoopColors.brand,
-                            borderRadius: BorderRadius.circular(10),
+                        Image.asset(
+                          'assets/img/taploop_logo.png',
+                          height: isMobile ? 30 : 36,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) => Text(
+                            'TapLoop',
+                            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                                  color: TapLoopColors.brand,
+                                  fontWeight: FontWeight.w900,
+                                ),
                           ),
-                          child: const Center(
-                            child: Text('T', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 20)),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          'TapLoop',
-                          style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                                color: TapLoopColors.ink,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -1.2,
-                              ),
                         ),
                         const Spacer(),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: TapLoopColors.soft,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: TapLoopColors.line),
+                        if (!isMobile)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: TapLoopColors.soft,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: TapLoopColors.line),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.lock_outline, size: 16, color: TapLoopColors.muted),
+                                const SizedBox(width: 8),
+                                Text(
+                                  'Configuración segura',
+                                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w800, color: TapLoopColors.muted),
+                                ),
+                              ],
+                            ),
                           ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.lock_outline, size: 16, color: TapLoopColors.muted),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Configuración segura',
-                                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                      color: TapLoopColors.muted,
-                                    ),
-                              ),
-                            ],
-                          ),
-                        ),
                       ],
                     ),
                   ),

@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 class TapLoopColors {
   static const white = Color(0xFFFFFFFF);
   static const soft = Color(0xFFF6F8FB);
+  static const softOrange = Color(0xFFFFF3F0);
   static const text = Color(0xFF101828);
   static const muted = Color(0xFF667085);
   static const muted2 = Color(0xFF98A2B3);
@@ -18,64 +19,25 @@ class TapLoopColors {
 
 ThemeData tapLoopTheme() {
   final base = ThemeData.light(useMaterial3: true);
+  final textTheme = GoogleFonts.dmSansTextTheme(base.textTheme);
+
   return base.copyWith(
     scaffoldBackgroundColor: TapLoopColors.white,
     colorScheme: ColorScheme.fromSeed(
       seedColor: TapLoopColors.brand,
-      primary: TapLoopColors.ink,
-      secondary: TapLoopColors.brand,
+      primary: TapLoopColors.brand,
+      secondary: TapLoopColors.ink,
       surface: TapLoopColors.white,
     ),
-    textTheme: GoogleFonts.dmSansTextTheme(base.textTheme).copyWith(
-      displayLarge: GoogleFonts.outfit(
-        fontSize: 52,
-        height: 1.02,
-        fontWeight: FontWeight.w700,
-        color: TapLoopColors.text,
-        letterSpacing: -1.5,
-      ),
-      headlineLarge: GoogleFonts.outfit(
-        fontSize: 40,
-        height: 1.08,
-        fontWeight: FontWeight.w700,
-        color: TapLoopColors.text,
-        letterSpacing: -1,
-      ),
-      headlineMedium: GoogleFonts.outfit(
-        fontSize: 28,
-        height: 1.15,
-        fontWeight: FontWeight.w700,
-        color: TapLoopColors.text,
-      ),
-      titleLarge: GoogleFonts.outfit(
-        fontSize: 22,
-        height: 1.18,
-        fontWeight: FontWeight.w700,
-        color: TapLoopColors.text,
-      ),
-      titleMedium: GoogleFonts.outfit(
-        fontSize: 18,
-        height: 1.2,
-        fontWeight: FontWeight.w700,
-        color: TapLoopColors.text,
-      ),
-      bodyLarge: GoogleFonts.dmSans(
-        fontSize: 17,
-        height: 1.55,
-        fontWeight: FontWeight.w500,
-        color: TapLoopColors.muted,
-      ),
-      bodyMedium: GoogleFonts.dmSans(
-        fontSize: 15,
-        height: 1.45,
-        fontWeight: FontWeight.w500,
-        color: TapLoopColors.muted,
-      ),
-      labelLarge: GoogleFonts.dmSans(
-        fontSize: 15,
-        height: 1,
-        fontWeight: FontWeight.w800,
-      ),
+    textTheme: textTheme.copyWith(
+      displayLarge: GoogleFonts.outfit(fontSize: 52, height: 1.02, fontWeight: FontWeight.w700, color: TapLoopColors.text, letterSpacing: -1.4),
+      headlineLarge: GoogleFonts.outfit(fontSize: 40, height: 1.08, fontWeight: FontWeight.w700, color: TapLoopColors.text, letterSpacing: -1),
+      headlineMedium: GoogleFonts.outfit(fontSize: 28, height: 1.15, fontWeight: FontWeight.w700, color: TapLoopColors.text),
+      titleLarge: GoogleFonts.outfit(fontSize: 22, height: 1.18, fontWeight: FontWeight.w700, color: TapLoopColors.text),
+      titleMedium: GoogleFonts.outfit(fontSize: 18, height: 1.2, fontWeight: FontWeight.w700, color: TapLoopColors.text),
+      bodyLarge: GoogleFonts.dmSans(fontSize: 17, height: 1.55, fontWeight: FontWeight.w500, color: TapLoopColors.muted),
+      bodyMedium: GoogleFonts.dmSans(fontSize: 15, height: 1.45, fontWeight: FontWeight.w500, color: TapLoopColors.muted),
+      labelLarge: GoogleFonts.dmSans(fontSize: 15, height: 1, fontWeight: FontWeight.w800),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,

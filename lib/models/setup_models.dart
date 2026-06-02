@@ -1,3 +1,14 @@
+String? _nullableString(dynamic value) {
+  if (value == null) return null;
+  final text = value.toString().trim();
+  return text.isEmpty ? null : text;
+}
+
+int _intValue(dynamic value, {int fallback = 0}) {
+  if (value is int) return value;
+  return int.tryParse(value?.toString() ?? '') ?? fallback;
+}
+
 class SetupOrder {
   SetupOrder({
     required this.id,
@@ -5,6 +16,7 @@ class SetupOrder {
     required this.status,
     required this.quantity,
     required this.setupToken,
+    required this.cards,
     this.stripeSessionId,
     this.stripeCustomerId,
     this.stripeSubscriptionId,
@@ -15,7 +27,6 @@ class SetupOrder {
     this.companyName,
     this.companyLogoUrl,
     this.brandPrimaryColor,
-    required this.cards,
   });
 
   final String id;
@@ -41,7 +52,7 @@ class SetupOrder {
       id: json['id'].toString(),
       orderNumber: json['order_number']?.toString() ?? '',
       status: json['status']?.toString() ?? 'pending_setup',
-      quantity: int.tryParse(json['quantity']?.toString() ?? '') ?? cardsJson.length,
+      quantity: _intValue(json['quantity'], fallback: cardsJson.length),
       setupToken: json['setup_token']?.toString() ?? '',
       stripeSessionId: _nullableString(json['stripe_session_id']),
       stripeCustomerId: _nullableString(json['stripe_customer_id']),
@@ -53,12 +64,17 @@ class SetupOrder {
       companyName: _nullableString(json['company_name']),
       companyLogoUrl: _nullableString(json['company_logo_url']),
       brandPrimaryColor: _nullableString(json['brand_primary_color']),
-      cards: cardsJson.map((e) => SetupCard.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
+      cards: cardsJson
+          .map((e) => SetupCard.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
     );
   }
 
-  int get completedProfiles => cards.where((c) => c.profile.status == 'completed').length;
-  bool get isSubmitted => status == 'submitted' || status == 'in_production' || status == 'completed';
+  int get completedProfiles => cards.where((c) => c.profile.hasName).length;
+  int get pvcCount => cards.where((c) => c.isPvc).length;
+  int get metalCount => cards.where((c) => c.isMetal).length;
+  bool get hasMixedCards => pvcCount > 0 && metalCount > 0;
+  bool get isSubmitted => ['submitted', 'in_production', 'completed'].contains(status);
 }
 
 class SetupCard {
@@ -68,6 +84,8 @@ class SetupCard {
     required this.cardType,
     required this.status,
     required this.profile,
+    this.productTitle,
+    this.applicationId,
   });
 
   final String id;
@@ -75,6 +93,8 @@ class SetupCard {
   final String cardType;
   final String status;
   final SetupProfile profile;
+  final String? productTitle;
+  final String? applicationId;
 
   factory SetupCard.fromJson(Map<String, dynamic> json) {
     return SetupCard(
@@ -82,8 +102,23 @@ class SetupCard {
       cardNumber: json['card_number']?.toString() ?? '',
       cardType: json['card_type']?.toString() ?? 'pvc',
       status: json['status']?.toString() ?? 'pending_data',
+      productTitle: _nullableString(json['product_title']) ?? _nullableString(json['title']),
+      applicationId: _nullableString(json['application_id']),
       profile: SetupProfile.fromJson(Map<String, dynamic>.from(json['profile'] as Map? ?? const {})),
     );
+  }
+
+  bool get isMetal => cardType.toLowerCase().contains('metal');
+  bool get isPvc => !isMetal;
+
+  String get typeLabel => isMetal ? 'Metálica NFC' : 'PVC NFC';
+  String get typeDescription => isMetal
+      ? 'Tarjeta premium metálica. Revisa bien qué datos van en esta tarjeta.'
+      : 'Tarjeta PVC personalizada. Revisa bien qué datos van en esta tarjeta.';
+
+  String label(int index) {
+    final number = cardNumber.trim().isEmpty ? '#${index + 1}' : cardNumber.trim();
+    return 'Tarjeta $number · $typeLabel';
   }
 }
 
@@ -153,10 +188,33 @@ class SetupProfile {
       status: json['status']?.toString() ?? 'empty',
     );
   }
+
+  bool get hasName => (firstName ?? '').trim().isNotEmpty;
 }
 
 class ProfileDraft {
+  ProfileDraft({
+    required this.profileId,
+    this.sourceCardId,
+    this.profileName = '',
+    this.firstName = '',
+    this.lastName = '',
+    this.position = '',
+    this.company = '',
+    this.email = '',
+    this.phone = '',
+    this.website = '',
+    this.linkedinUrl = '',
+    this.instagramUrl = '',
+    this.facebookUrl = '',
+    this.twitterUrl = '',
+    this.address = '',
+    this.notes = '',
+    this.profilePhotoUrl,
+  });
+
   String profileId;
+  String? sourceCardId;
   String profileName;
   String firstName;
   String lastName;
@@ -173,23 +231,27 @@ class ProfileDraft {
   String notes;
   String? profilePhotoUrl;
 
-  ProfileDraft.fromProfile(SetupProfile p)
-      : profileId = p.id,
-        profileName = p.profileName ?? '',
-        firstName = p.firstName ?? '',
-        lastName = p.lastName ?? '',
-        position = p.position ?? '',
-        company = p.company ?? '',
-        email = p.email ?? '',
-        phone = p.phone ?? '',
-        website = p.website ?? '',
-        linkedinUrl = p.linkedinUrl ?? '',
-        instagramUrl = p.instagramUrl ?? '',
-        facebookUrl = p.facebookUrl ?? '',
-        twitterUrl = p.twitterUrl ?? '',
-        address = p.address ?? '',
-        notes = p.notes ?? '',
-        profilePhotoUrl = p.profilePhotoUrl;
+  factory ProfileDraft.fromProfile(SetupProfile p, {String? sourceCardId}) {
+    return ProfileDraft(
+      profileId: p.id,
+      sourceCardId: sourceCardId,
+      profileName: p.profileName ?? '',
+      firstName: p.firstName ?? '',
+      lastName: p.lastName ?? '',
+      position: p.position ?? '',
+      company: p.company ?? '',
+      email: p.email ?? '',
+      phone: p.phone ?? '',
+      website: p.website ?? '',
+      linkedinUrl: p.linkedinUrl ?? '',
+      instagramUrl: p.instagramUrl ?? '',
+      facebookUrl: p.facebookUrl ?? '',
+      twitterUrl: p.twitterUrl ?? '',
+      address: p.address ?? '',
+      notes: p.notes ?? '',
+      profilePhotoUrl: p.profilePhotoUrl,
+    );
+  }
 
   bool get hasRequiredName => firstName.trim().isNotEmpty;
 
@@ -198,6 +260,46 @@ class ProfileDraft {
     if (fullName.isNotEmpty) return fullName;
     if (profileName.trim().isNotEmpty) return profileName.trim();
     return '';
+  }
+
+  ProfileDraft copyForProfile(String newProfileId, {String? newSourceCardId}) {
+    return ProfileDraft(
+      profileId: newProfileId,
+      sourceCardId: newSourceCardId ?? sourceCardId,
+      profileName: profileName,
+      firstName: firstName,
+      lastName: lastName,
+      position: position,
+      company: company,
+      email: email,
+      phone: phone,
+      website: website,
+      linkedinUrl: linkedinUrl,
+      instagramUrl: instagramUrl,
+      facebookUrl: facebookUrl,
+      twitterUrl: twitterUrl,
+      address: address,
+      notes: notes,
+      profilePhotoUrl: profilePhotoUrl,
+    );
+  }
+
+  void copyValuesFrom(ProfileDraft other) {
+    profileName = other.profileName;
+    firstName = other.firstName;
+    lastName = other.lastName;
+    position = other.position;
+    company = other.company;
+    email = other.email;
+    phone = other.phone;
+    website = other.website;
+    linkedinUrl = other.linkedinUrl;
+    instagramUrl = other.instagramUrl;
+    facebookUrl = other.facebookUrl;
+    twitterUrl = other.twitterUrl;
+    address = other.address;
+    notes = other.notes;
+    profilePhotoUrl = other.profilePhotoUrl;
   }
 
   Map<String, dynamic> toPayload({String? logoUrl, String? primaryColor}) {
@@ -223,10 +325,4 @@ class ProfileDraft {
       'status': hasRequiredName ? 'completed' : 'draft',
     };
   }
-}
-
-String? _nullableString(dynamic value) {
-  if (value == null) return null;
-  final text = value.toString().trim();
-  return text.isEmpty ? null : text;
 }

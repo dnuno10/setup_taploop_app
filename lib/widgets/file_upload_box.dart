@@ -17,12 +17,14 @@ class FileUploadBox extends StatelessWidget {
     required this.onPicked,
     this.currentUrl,
     this.compact = false,
+    this.avatar = false,
   });
 
   final String title;
   final String description;
   final String? currentUrl;
   final bool compact;
+  final bool avatar;
   final ValueChanged<PickedAsset> onPicked;
 
   Future<void> _pick() async {
@@ -40,24 +42,27 @@ class FileUploadBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasFile = currentUrl != null && currentUrl!.trim().isNotEmpty;
+    final previewSize = compact ? 56.0 : 78.0;
+
     return InkWell(
       onTap: _pick,
       borderRadius: BorderRadius.circular(18),
       child: Container(
         padding: EdgeInsets.all(compact ? 16 : 22),
         decoration: BoxDecoration(
-          color: TapLoopColors.soft,
+          color: hasFile ? TapLoopColors.softOrange : TapLoopColors.soft,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: hasFile ? TapLoopColors.ink : TapLoopColors.line),
+          border: Border.all(color: hasFile ? TapLoopColors.brand.withOpacity(.35) : TapLoopColors.line),
         ),
         child: Row(
           children: [
             Container(
-              width: compact ? 52 : 74,
-              height: compact ? 52 : 74,
+              width: previewSize,
+              height: previewSize,
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
+                shape: avatar ? BoxShape.circle : BoxShape.rectangle,
+                borderRadius: avatar ? null : BorderRadius.circular(16),
                 border: Border.all(color: TapLoopColors.line),
               ),
               clipBehavior: Clip.antiAlias,
@@ -76,10 +81,7 @@ class FileUploadBox extends StatelessWidget {
                 children: [
                   Text(title, style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 5),
-                  Text(
-                    hasFile ? 'Archivo cargado. Haz clic para reemplazarlo.' : description,
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
+                  Text(hasFile ? 'Archivo cargado. Haz clic para reemplazarlo.' : description, style: Theme.of(context).textTheme.bodyMedium),
                 ],
               ),
             ),

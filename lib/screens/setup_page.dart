@@ -24,13 +24,18 @@ class _SetupPageState extends State<SetupPage> {
   bool saving = false;
   String? error;
   int step = 0;
+
   String companyName = '';
   String? logoUrl;
   String brandPrimaryColor = '#FF5A3D';
+  bool useSameProfileForAllCards = false;
   int selectedCardIndex = 0;
 
   final Map<String, ProfileDraft> drafts = {};
   final Map<String, GlobalKey<FormState>> formKeys = {};
+  final GlobalKey<FormState> sharedFormKey = GlobalKey<FormState>();
+
+  List<String> get steps => const ['Marca', 'Uso', 'Datos', 'Revisión', 'Listo'];
 
   @override
   void initState() {
@@ -57,10 +62,10 @@ class _SetupPageState extends State<SetupPage> {
         logoUrl = loaded.companyLogoUrl;
         brandPrimaryColor = loaded.brandPrimaryColor ?? '#FF5A3D';
         for (final card in loaded.cards) {
-          drafts[card.profile.id] = ProfileDraft.fromProfile(card.profile);
+          drafts[card.profile.id] = ProfileDraft.fromProfile(card.profile, sourceCardId: card.id);
           formKeys[card.profile.id] = GlobalKey<FormState>();
         }
-        if (loaded.isSubmitted) step = 3;
+        if (loaded.isSubmitted) step = 4;
         loading = false;
       });
     } catch (e) {
@@ -81,7 +86,7 @@ class _SetupPageState extends State<SetupPage> {
       brandPrimaryColor = loaded.brandPrimaryColor ?? brandPrimaryColor;
       for (final card in loaded.cards) {
         if (!preserveDrafts || !drafts.containsKey(card.profile.id)) {
-          drafts[card.profile.id] = ProfileDraft.fromProfile(card.profile);
+          drafts[card.profile.id] = ProfileDraft.fromProfile(card.profile, sourceCardId: card.id);
         }
         formKeys[card.profile.id] ??= GlobalKey<FormState>();
       }
@@ -98,43 +103,11 @@ class _SetupPageState extends State<SetupPage> {
         logoUrl: logoUrl,
         brandPrimaryColor: brandPrimaryColor.trim().isEmpty ? '#FF5A3D' : brandPrimaryColor.trim(),
       );
-      await _refresh();
+      await _refresh(preserveDrafts: true);
       _snack('Datos de marca guardados.');
-      if (moveNext) setState(() => step = 1);
+      if (moveNext) _goToStep(1);
     } catch (e) {
       _snack('No se pudo guardar la marca. ${_cleanError(e)}', danger: true);
-    } finally {
-      if (mounted) setState(() => saving = false);
-    }
-  }
-
-  Future<void> _saveProfile(SetupCard card, {bool moveNext = false, bool quiet = false}) async {
-    final draft = drafts[card.profile.id];
-    final key = formKeys[card.profile.id];
-    if (token == null || draft == null) return;
-
-    if (key?.currentState?.validate() == false) return;
-    key?.currentState?.save();
-
-    setState(() => saving = true);
-    try {
-      await repo.saveProfile(
-        setupToken: token!,
-        profileId: draft.profileId,
-        payload: draft.toPayload(logoUrl: logoUrl, primaryColor: brandPrimaryColor),
-      );
-      await _refresh();
-      if (!quiet) _snack('Perfil guardado.');
-      if (moveNext) {
-        final next = selectedCardIndex + 1;
-        if (next < (order?.cards.length ?? 0)) {
-          setState(() => selectedCardIndex = next);
-        } else {
-          setState(() => step = 2);
-        }
-      }
-    } catch (e) {
-      _snack('No se pudo guardar el perfil. ${_cleanError(e)}', danger: true);
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -175,7 +148,14 @@ class _SetupPageState extends State<SetupPage> {
         fileName: asset.name,
         type: 'profile-${card.profile.id}',
       );
-      setState(() => drafts[card.profile.id]?.profilePhotoUrl = url);
+      setState(() {
+        drafts[card.profile.id]?.profilePhotoUrl = url;
+        if (useSameProfileForAllCards) {
+          for (final c in order!.cards) {
+            drafts[c.profile.id]?.profilePhotoUrl = url;
+          }
+        }
+      });
       _snack('Foto cargada. Recuerda guardar el perfil.');
     } catch (e) {
       _snack('No se pudo subir la foto. ${_cleanError(e)}', danger: true);
@@ -184,17 +164,72 @@ class _SetupPageState extends State<SetupPage> {
     }
   }
 
-  Future<void> _submit() async {
-    final incomplete = (order?.cards ?? []).where((c) {
-      final d = drafts[c.profile.id];
-      return d == null || !d.hasRequiredName;
-    }).toList();
+  Future<void> _saveProfile(SetupCard card, {bool moveNext = false, bool quiet = false}) async {
+    if (token == null) return;
 
-    if (incomplete.isNotEmpty) {
-      _snack('Falta agregar el nombre en ${incomplete.length} perfil(es).', danger: true);
+    final draft = drafts[card.profile.id];
+    if (draft == null) return;
+
+    final key = useSameProfileForAllCards ? sharedFormKey : formKeys[card.profile.id];
+    if (key?.currentState?.validate() == false) return;
+    key?.currentState?.save();
+
+    setState(() => saving = true);
+    try {
+      if (useSameProfileForAllCards) {
+        await _saveSharedDraft(card, draft);
+      } else {
+        await repo.saveProfile(
+          setupToken: token!,
+          profileId: draft.profileId,
+          payload: draft.toPayload(logoUrl: logoUrl, primaryColor: brandPrimaryColor),
+        );
+      }
+
+      await _refresh(preserveDrafts: true);
+      if (!quiet) _snack(useSameProfileForAllCards ? 'Perfil aplicado a todas las tarjetas.' : 'Perfil guardado.');
+
+      if (moveNext) {
+        if (useSameProfileForAllCards) {
+          _goToStep(3);
+        } else {
+          final next = selectedCardIndex + 1;
+          if (next < (order?.cards.length ?? 0)) {
+            setState(() => selectedCardIndex = next);
+          } else {
+            _goToStep(3);
+          }
+        }
+      }
+    } catch (e) {
+      _snack('No se pudo guardar el perfil. ${_cleanError(e)}', danger: true);
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  Future<void> _saveSharedDraft(SetupCard sourceCard, ProfileDraft sourceDraft) async {
+    for (final card in order!.cards) {
+      final target = drafts[card.profile.id];
+      if (target == null) continue;
+      if (target.profileId != sourceDraft.profileId) target.copyValuesFrom(sourceDraft);
+      await repo.saveProfile(
+        setupToken: token!,
+        profileId: target.profileId,
+        payload: target.toPayload(logoUrl: logoUrl, primaryColor: brandPrimaryColor),
+      );
+    }
+  }
+
+  Future<void> _submit() async {
+    if (order == null || token == null) return;
+
+    final missing = _missingProfiles();
+    if (missing.isNotEmpty) {
+      _snack('Falta agregar el nombre en ${missing.length} perfil(es).', danger: true);
       setState(() {
-        step = 1;
-        selectedCardIndex = (order?.cards ?? []).indexOf(incomplete.first);
+        step = 2;
+        selectedCardIndex = order!.cards.indexWhere((c) => c.profile.id == missing.first.profile.id).clamp(0, order!.cards.length - 1);
       });
       return;
     }
@@ -214,13 +249,17 @@ class _SetupPageState extends State<SetupPage> {
       }
       await repo.submitOrder(token!);
       await _refresh();
-      setState(() => step = 3);
+      _goToStep(4);
       _snack('Datos enviados a producción.');
     } catch (e) {
       _snack('No se pudo enviar a producción. ${_cleanError(e)}', danger: true);
     } finally {
       if (mounted) setState(() => saving = false);
     }
+  }
+
+  List<SetupCard> _missingProfiles() {
+    return (order?.cards ?? []).where((c) => drafts[c.profile.id]?.hasRequiredName != true).toList();
   }
 
   Future<bool?> _confirmSubmitDialog() {
@@ -238,9 +277,9 @@ class _SetupPageState extends State<SetupPage> {
             child: Container(
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
-                color: const Color(0xFFFFF3F0),
+                color: TapLoopColors.softOrange,
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: TapLoopColors.brand.withOpacity(.26)),
+                border: Border.all(color: TapLoopColors.brand.withOpacity(.28)),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -249,38 +288,24 @@ class _SetupPageState extends State<SetupPage> {
                   Container(
                     width: 48,
                     height: 48,
-                    decoration: BoxDecoration(
-                      color: TapLoopColors.brand.withOpacity(.14),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
+                    decoration: BoxDecoration(color: TapLoopColors.brand.withOpacity(.14), borderRadius: BorderRadius.circular(14)),
                     child: const Icon(Icons.send_rounded, color: TapLoopColors.brand),
                   ),
                   const SizedBox(height: 16),
-                  Text(
-                    '¿Confirmas tus tarjetas para iniciar producción?',
-                    style: Theme.of(context).textTheme.headlineMedium,
-                  ),
+                  Text('¿Confirmas tus tarjetas para iniciar producción?', style: Theme.of(context).textTheme.headlineMedium),
                   const SizedBox(height: 10),
                   Text(
-                    'Al confirmar, enviaremos tus datos al equipo de TapLoop para comenzar diseño y producción. Podrás volver a revisar la información, pero cualquier cambio posterior puede requerir validación manual.',
+                    'Al confirmar, enviaremos tus datos al equipo de TapLoop para comenzar diseño y producción. Revisa que cada tarjeta PVC o metálica tenga los datos correctos.',
                     style: Theme.of(context).textTheme.bodyLarge,
                   ),
                   const SizedBox(height: 22),
                   Row(
                     children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => Navigator.of(context).pop(false),
-                          child: const Text('Seguir editando'),
-                        ),
-                      ),
+                      Expanded(child: OutlinedButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Seguir editando'))),
                       const SizedBox(width: 12),
                       Expanded(
                         child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: TapLoopColors.brand,
-                            foregroundColor: Colors.white,
-                          ),
+                          style: ElevatedButton.styleFrom(backgroundColor: TapLoopColors.brand, foregroundColor: Colors.white),
                           onPressed: () => Navigator.of(context).pop(true),
                           icon: const Icon(Icons.check_circle_outline_rounded),
                           label: const Text('Confirmar producción'),
@@ -297,6 +322,11 @@ class _SetupPageState extends State<SetupPage> {
     );
   }
 
+  void _goToStep(int value) {
+    if (!mounted) return;
+    setState(() => step = value.clamp(0, 4));
+  }
+
   void _snack(String message, {bool danger = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -306,13 +336,19 @@ class _SetupPageState extends State<SetupPage> {
     );
   }
 
-  String _cleanError(Object e) => e.toString().replaceFirst('Exception: ', '').replaceFirst('PostgrestException(message: ', '');
+  String _cleanError(Object e) {
+    var text = e.toString();
+    text = text.replaceFirst('Exception: ', '');
+    text = text.replaceFirst('StorageException(message: ', '');
+    text = text.replaceFirst('PostgrestException(message: ', '');
+    return text;
+  }
 
   @override
   Widget build(BuildContext context) {
     return AppShell(
       child: loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: CircularProgressIndicator(color: TapLoopColors.brand))
           : error != null
               ? _ErrorState(message: error!)
               : _content(context),
@@ -325,7 +361,7 @@ class _SetupPageState extends State<SetupPage> {
     final isMobile = width < 820;
 
     return SingleChildScrollView(
-      padding: EdgeInsets.symmetric(horizontal: isMobile ? 18 : 28, vertical: 28),
+      padding: EdgeInsets.symmetric(horizontal: isMobile ? 16 : 28, vertical: 28),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1180),
@@ -333,18 +369,18 @@ class _SetupPageState extends State<SetupPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _hero(o, isMobile),
-              const SizedBox(height: 26),
-              StepIndicator(
-                currentStep: step,
-                steps: const ['Marca', 'Perfiles', 'Revisión', 'Listo'],
-              ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 22),
+              StepIndicator(currentStep: step, steps: steps, onStepTap: (i) => _goToStep(i)),
+              const SizedBox(height: 22),
+              _helpBox(),
+              const SizedBox(height: 22),
               if (o.isSubmitted) _SubmittedBanner(order: o),
               if (!o.isSubmitted) ...[
                 if (step == 0) _brandStep(),
-                if (step == 1) _profilesStep(isMobile),
-                if (step == 2) _reviewStep(),
-                if (step == 3) _doneStep(),
+                if (step == 1) _usageStep(),
+                if (step == 2) _profilesStep(isMobile),
+                if (step == 3) _reviewStep(),
+                if (step == 4) _doneStep(),
               ] else
                 _doneStep(),
             ],
@@ -361,7 +397,7 @@ class _SetupPageState extends State<SetupPage> {
         Text('Configura tus tarjetas TapLoop', style: Theme.of(context).textTheme.headlineLarge),
         const SizedBox(height: 10),
         Text(
-          'Sube tu logo y llena los datos de cada perfil. Solo el nombre es obligatorio; puedes completar el resto ahora o dejarlo en blanco.',
+          'Sube tu logo y llena los datos de cada perfil. Solo el nombre es obligatorio. Separaremos tus tarjetas PVC y metálicas para que no se mezclen los datos.',
           style: Theme.of(context).textTheme.bodyLarge,
         ),
       ],
@@ -369,17 +405,17 @@ class _SetupPageState extends State<SetupPage> {
 
     final stats = Container(
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: TapLoopColors.soft,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: TapLoopColors.line),
-      ),
+      decoration: BoxDecoration(color: TapLoopColors.soft, borderRadius: BorderRadius.circular(18), border: Border.all(color: TapLoopColors.line)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _miniStat('Orden', o.orderNumber),
           const SizedBox(height: 10),
           _miniStat('Tarjetas', '${o.cards.length}'),
+          const SizedBox(height: 10),
+          _miniStat('PVC', '${o.pvcCount}'),
+          const SizedBox(height: 10),
+          _miniStat('Metálicas', '${o.metalCount}'),
           const SizedBox(height: 10),
           _miniStat('Perfiles listos', '${_completedDrafts()}/${o.cards.length}'),
           if (o.customerEmail != null) ...[
@@ -410,14 +446,30 @@ class _SetupPageState extends State<SetupPage> {
     );
   }
 
+  Widget _helpBox() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: TapLoopColors.softOrange, borderRadius: BorderRadius.circular(18), border: Border.all(color: TapLoopColors.brand.withOpacity(.18))),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          const Icon(Icons.support_agent_rounded, color: TapLoopColors.brand, size: 20),
+          Text('¿Quieres atención personalizada?', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: TapLoopColors.text, fontWeight: FontWeight.w900)),
+          SelectableText('Escríbenos a hola@taploop.com.mx', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: TapLoopColors.brand, fontWeight: FontWeight.w900)),
+        ],
+      ),
+    );
+  }
+
   Widget _brandStep() {
     return TapCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('1. Datos generales de marca', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 8),
-          Text('Estos datos se usarán como base para todos los perfiles de esta orden.', style: Theme.of(context).textTheme.bodyMedium),
+          _stepHeader('1. Datos generales de marca', 'Carga el logo y los datos base que nos servirán para diseñar tus tarjetas.'),
           const SizedBox(height: 22),
           TextFormField(
             initialValue: companyName,
@@ -427,7 +479,7 @@ class _SetupPageState extends State<SetupPage> {
           const SizedBox(height: 16),
           FileUploadBox(
             title: 'Logo principal',
-            description: 'PNG, JPG, WEBP o SVG. Lo usaremos como referencia para la tarjeta y el perfil digital.',
+            description: 'PNG, JPG, WEBP o SVG. Se relacionará directamente con esta orden.',
             currentUrl: logoUrl,
             onPicked: _uploadLogo,
           ),
@@ -438,15 +490,100 @@ class _SetupPageState extends State<SetupPage> {
             onChanged: (v) => brandPrimaryColor = v,
           ),
           const SizedBox(height: 24),
-          Row(
-            children: [
-              OutlinedButton(onPressed: saving ? null : () => _saveCompany(moveNext: false), child: const Text('Guardar avance')),
-              const Spacer(),
-              ElevatedButton.icon(
-                onPressed: saving ? null : _saveCompany,
-                icon: saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.arrow_forward_rounded),
-                label: const Text('Continuar a perfiles'),
+          _footerNav(
+            showBack: false,
+            primaryText: 'Continuar',
+            onPrimary: saving ? null : _saveCompany,
+            secondaryText: 'Guardar avance',
+            onSecondary: saving ? null : () => _saveCompany(moveNext: false),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _usageStep() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _stepHeader('2. ¿Cómo quieres configurar tus perfiles?', 'Puedes usar los mismos datos en todas las tarjetas o capturar un perfil distinto por tarjeta.'),
+        const SizedBox(height: 18),
+        LayoutBuilder(builder: (context, constraints) {
+          final isMobile = constraints.maxWidth < 780;
+          final option1 = _usageOption(
+            selected: useSameProfileForAllCards,
+            icon: Icons.copy_all_rounded,
+            title: 'Usar el mismo perfil en todas las tarjetas',
+            body: 'Ideal si compraste varias tarjetas para la misma persona. Capturas una vez y se aplica a todas.',
+            onTap: () => setState(() => useSameProfileForAllCards = true),
+          );
+          final option2 = _usageOption(
+            selected: !useSameProfileForAllCards,
+            icon: Icons.badge_outlined,
+            title: 'Un perfil por tarjeta',
+            body: 'Ideal para equipos. Cada tarjeta conserva sus datos, y distinguimos si es PVC o metálica.',
+            onTap: () => setState(() => useSameProfileForAllCards = false),
+          );
+          return isMobile
+              ? Column(children: [option1, const SizedBox(height: 14), option2])
+              : Row(children: [Expanded(child: option1), const SizedBox(width: 16), Expanded(child: option2)]);
+        }),
+        const SizedBox(height: 18),
+        _cardTypeSummary(),
+        const SizedBox(height: 24),
+        _footerNav(
+          primaryText: 'Continuar a datos',
+          onPrimary: saving ? null : () => _goToStep(2),
+          onBack: () => _goToStep(0),
+        ),
+      ],
+    );
+  }
+
+  Widget _usageOption({required bool selected, required IconData icon, required String title, required String body, required VoidCallback onTap}) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: TapCard(
+        selected: selected,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(selected ? Icons.check_circle : icon, color: selected ? TapLoopColors.brand : TapLoopColors.ink),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 8),
+                  Text(body, style: Theme.of(context).textTheme.bodyMedium),
+                ],
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _cardTypeSummary() {
+    final o = order!;
+    return TapCard(
+      highlight: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Tarjetas detectadas en tu orden', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 10),
+          Text('Cada registro queda relacionado a esta orden y conserva si es PVC o metálica.', style: Theme.of(context).textTheme.bodyMedium),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              _typePill('PVC NFC', o.pvcCount, Icons.credit_card_rounded),
+              _typePill('Metálicas NFC', o.metalCount, Icons.workspace_premium_rounded),
             ],
           ),
         ],
@@ -454,23 +591,48 @@ class _SetupPageState extends State<SetupPage> {
     );
   }
 
+  Widget _typePill(String label, int count, IconData icon) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(999), border: Border.all(color: TapLoopColors.line)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18, color: TapLoopColors.brand),
+          const SizedBox(width: 8),
+          Text('$label: $count', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: TapLoopColors.text, fontWeight: FontWeight.w900)),
+        ],
+      ),
+    );
+  }
+
   Widget _profilesStep(bool isMobile) {
     final cards = order!.cards;
-    final safeIndex = selectedCardIndex.clamp(0, cards.length - 1);
-    final selected = cards[safeIndex];
+    final selected = cards[selectedCardIndex.clamp(0, cards.length - 1)];
+
+    if (useSameProfileForAllCards) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sameProfileNotice(),
+          const SizedBox(height: 18),
+          _profileForm(selected, shared: true),
+        ],
+      );
+    }
 
     final list = TapCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Tarjetas', style: Theme.of(context).textTheme.titleLarge),
+          Text('Selecciona una tarjeta', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 8),
-          Text('Selecciona una tarjeta y llena su perfil.', style: Theme.of(context).textTheme.bodyMedium),
+          Text('No mezcles datos: cada tarjeta conserva si es PVC o metálica.', style: Theme.of(context).textTheme.bodyMedium),
           const SizedBox(height: 14),
           for (var i = 0; i < cards.length; i++) _cardSelector(cards[i], i),
           const SizedBox(height: 8),
           OutlinedButton.icon(
-            onPressed: saving ? null : () => setState(() => step = 2),
+            onPressed: saving ? null : () => _goToStep(3),
             icon: const Icon(Icons.fact_check_outlined),
             label: const Text('Revisar todo'),
           ),
@@ -478,17 +640,27 @@ class _SetupPageState extends State<SetupPage> {
       ),
     );
 
-    if (isMobile) {
-      return Column(children: [list, const SizedBox(height: 18), _profileForm(selected)]);
-    }
+    if (isMobile) return Column(children: [list, const SizedBox(height: 18), _profileForm(selected)]);
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(width: 330, child: list),
-        const SizedBox(width: 18),
-        Expanded(child: _profileForm(selected)),
-      ],
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [SizedBox(width: 350, child: list), const SizedBox(width: 18), Expanded(child: _profileForm(selected))]);
+  }
+
+  Widget _sameProfileNotice() {
+    return TapCard(
+      highlight: true,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.copy_all_rounded, color: TapLoopColors.brand),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Estás usando el mismo perfil en todas las tarjetas. Los datos que captures aquí se copiarán a cada registro de la orden, manteniendo la identificación de PVC o metálica en cada tarjeta.',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: TapLoopColors.text, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -506,7 +678,7 @@ class _SetupPageState extends State<SetupPage> {
         child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: selected ? const Color(0xFFFFF3F0) : TapLoopColors.soft,
+            color: selected ? TapLoopColors.softOrange : TapLoopColors.soft,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: selected ? TapLoopColors.ink : TapLoopColors.line),
           ),
@@ -519,10 +691,12 @@ class _SetupPageState extends State<SetupPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(displayName, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w900, color: TapLoopColors.text)),
-                    Text(card.cardType == 'metal' ? 'Tarjeta metálica NFC' : 'Tarjeta NFC personalizada', style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 13)),
+                    const SizedBox(height: 3),
+                    _cardTypeBadge(card),
                   ],
                 ),
               ),
+              if (selected) const Icon(Icons.chevron_right_rounded, color: TapLoopColors.ink),
             ],
           ),
         ),
@@ -530,9 +704,24 @@ class _SetupPageState extends State<SetupPage> {
     );
   }
 
-  Widget _profileForm(SetupCard card) {
+  Widget _cardTypeBadge(SetupCard card) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: card.isMetal ? const Color(0xFF111827) : Colors.white,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: card.isMetal ? const Color(0xFF111827) : TapLoopColors.line),
+      ),
+      child: Text(
+        card.typeLabel,
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 12, color: card.isMetal ? Colors.white : TapLoopColors.text, fontWeight: FontWeight.w900),
+      ),
+    );
+  }
+
+  Widget _profileForm(SetupCard card, {bool shared = false}) {
     final draft = drafts[card.profile.id]!;
-    final key = formKeys[card.profile.id]!;
+    final key = shared ? sharedFormKey : formKeys[card.profile.id]!;
 
     return TapCard(
       child: Form(
@@ -541,16 +730,26 @@ class _SetupPageState extends State<SetupPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: Text('Datos del perfil', style: Theme.of(context).textTheme.titleLarge)),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(shared ? 'Datos del perfil único' : card.label(selectedCardIndex), style: Theme.of(context).textTheme.titleLarge),
+                      const SizedBox(height: 8),
+                      Text(shared ? 'Estos datos se aplicarán a todas las tarjetas de la orden.' : card.typeDescription, style: Theme.of(context).textTheme.bodyMedium),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
                 _StatusPill(complete: draft.hasRequiredName),
               ],
             ),
-            const SizedBox(height: 8),
-            Text('Solo el nombre es obligatorio. El resto puede quedar vacío.', style: Theme.of(context).textTheme.bodyMedium),
             const SizedBox(height: 20),
             FileUploadBox(
               compact: true,
+              avatar: true,
               title: 'Foto de perfil',
               description: 'Opcional. Puede ser foto personal, retrato o imagen profesional.',
               currentUrl: draft.profilePhotoUrl,
@@ -581,14 +780,12 @@ class _SetupPageState extends State<SetupPage> {
               );
             }),
             const SizedBox(height: 24),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              alignment: WrapAlignment.end,
-              children: [
-                OutlinedButton(onPressed: saving ? null : () => _saveProfile(card), child: const Text('Guardar perfil')),
-                ElevatedButton(onPressed: saving ? null : () => _saveProfile(card, moveNext: true), child: const Text('Guardar y continuar')),
-              ],
+            _footerNav(
+              primaryText: shared ? 'Guardar y revisar' : 'Guardar y continuar',
+              onPrimary: saving ? null : () => _saveProfile(card, moveNext: true),
+              secondaryText: 'Guardar perfil',
+              onSecondary: saving ? null : () => _saveProfile(card),
+              onBack: () => _goToStep(1),
             ),
           ],
         ),
@@ -612,34 +809,24 @@ class _SetupPageState extends State<SetupPage> {
 
   Widget _reviewStep() {
     final cards = order!.cards;
-    final missing = cards.where((c) => drafts[c.profile.id]?.hasRequiredName != true).length;
+    final missing = _missingProfiles();
     return TapCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Revisa antes de enviar', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 8),
-          Text('Cuando envíes a producción, recibiremos tus datos para diseñar y preparar tus tarjetas.', style: Theme.of(context).textTheme.bodyMedium),
+          _stepHeader('Revisa antes de enviar', 'Cuando envíes a producción, recibiremos tus datos para diseñar y preparar tus tarjetas.'),
           const SizedBox(height: 22),
           for (var i = 0; i < cards.length; i++) _reviewRow(cards[i], i),
           const SizedBox(height: 20),
-          if (missing > 0)
-            Text('Faltan $missing perfil(es) con nombre obligatorio.', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: TapLoopColors.danger, fontWeight: FontWeight.w900)),
+          if (missing.isNotEmpty)
+            Text('Faltan ${missing.length} perfil(es) con nombre obligatorio.', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: TapLoopColors.danger, fontWeight: FontWeight.w900)),
           const SizedBox(height: 20),
-          Row(
-            children: [
-              OutlinedButton(onPressed: saving ? null : () => setState(() => step = 1), child: const Text('Regresar a perfiles')),
-              const Spacer(),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: TapLoopColors.brand,
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: saving ? null : _submit,
-                icon: const Icon(Icons.send_rounded),
-                label: const Text('Enviar a producción'),
-              ),
-            ],
+          _footerNav(
+            primaryText: 'Enviar a producción',
+            primaryIcon: Icons.send_rounded,
+            primaryOrange: true,
+            onPrimary: saving ? null : _submit,
+            onBack: () => _goToStep(2),
           ),
         ],
       ),
@@ -653,17 +840,22 @@ class _SetupPageState extends State<SetupPage> {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: TapLoopColors.soft,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: TapLoopColors.line),
-      ),
+      decoration: BoxDecoration(color: TapLoopColors.soft, borderRadius: BorderRadius.circular(16), border: Border.all(color: TapLoopColors.line)),
       child: Row(
         children: [
           Icon(ok ? Icons.check_circle : Icons.error_outline, color: ok ? TapLoopColors.success : TapLoopColors.danger),
           const SizedBox(width: 12),
-          Expanded(child: Text(name.isEmpty ? 'Perfil ${index + 1} sin nombre' : name, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w900, color: TapLoopColors.text))),
-          Text(card.cardNumber, style: Theme.of(context).textTheme.bodyMedium),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(name.isEmpty ? 'Perfil ${index + 1} sin nombre' : name, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w900, color: TapLoopColors.text)),
+                const SizedBox(height: 4),
+                _cardTypeBadge(card),
+              ],
+            ),
+          ),
+          Text(card.cardNumber.isEmpty ? '#${index + 1}' : card.cardNumber, style: Theme.of(context).textTheme.bodyMedium),
         ],
       ),
     );
@@ -682,6 +874,39 @@ class _SetupPageState extends State<SetupPage> {
           Text('Recibimos la información de tus tarjetas. Nuestro equipo revisará los datos y continuará con el diseño/producción.', style: Theme.of(context).textTheme.bodyLarge),
         ],
       ),
+    );
+  }
+
+  Widget _stepHeader(String title, String subtitle) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: Theme.of(context).textTheme.titleLarge), const SizedBox(height: 8), Text(subtitle, style: Theme.of(context).textTheme.bodyMedium)]);
+  }
+
+  Widget _footerNav({
+    required String primaryText,
+    required VoidCallback? onPrimary,
+    VoidCallback? onBack,
+    String? secondaryText,
+    VoidCallback? onSecondary,
+    IconData primaryIcon = Icons.arrow_forward_rounded,
+    bool showBack = true,
+    bool primaryOrange = false,
+  }) {
+    return Wrap(
+      spacing: 12,
+      runSpacing: 12,
+      alignment: WrapAlignment.spaceBetween,
+      children: [
+        if (showBack)
+          OutlinedButton.icon(onPressed: saving ? null : onBack, icon: const Icon(Icons.arrow_back_rounded), label: const Text('Regresar')),
+        if (secondaryText != null)
+          OutlinedButton(onPressed: saving ? null : onSecondary, child: Text(secondaryText)),
+        ElevatedButton.icon(
+          style: primaryOrange ? ElevatedButton.styleFrom(backgroundColor: TapLoopColors.brand, foregroundColor: Colors.white) : null,
+          onPressed: onPrimary,
+          icon: saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : Icon(primaryIcon),
+          label: Text(primaryText),
+        ),
+      ],
     );
   }
 }
@@ -754,6 +979,8 @@ class _ErrorState extends StatelessWidget {
                 Text('No pudimos abrir esta configuración', style: Theme.of(context).textTheme.headlineMedium, textAlign: TextAlign.center),
                 const SizedBox(height: 10),
                 Text(message, style: Theme.of(context).textTheme.bodyLarge, textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                SelectableText('Soporte: hola@taploop.com.mx', style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w900, color: TapLoopColors.brand)),
               ],
             ),
           ),

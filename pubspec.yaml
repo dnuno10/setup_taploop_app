@@ -1,10 +1,10 @@
 name: taploop_setup
 description: Onboarding de tarjetas TapLoop para setup.taploop.com.mx
-publish_to: 'none'
+publish_to: "none"
 version: 1.0.0+1
 
 environment:
-  sdk: '>=3.4.0 <4.0.0'
+  sdk: ">=3.4.0 <4.0.0"
 
 dependencies:
   flutter:
@@ -19,4 +19,4 @@ dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/
+    - assets/img
